@@ -35,15 +35,16 @@ impl SearchService {
         }
     }
 
-    #[instrument(skip(self, kbs), fields(kbs = %kbs.log_view()))]
+    #[instrument(skip(self, kbs, login), fields(kbs = %kbs.log_view()))]
     pub async fn search_all(
         &self,
         queries: Vec<String>,
         kbs: &[KnowledgeBase],
         filters: &SearchFilter,
         params: &SearchParams,
+        login: &str,
     ) -> Result<Vec<SearchedChunk>, AppError> {
-        let result = self.search_impl(queries, kbs, filters, params).await;
+        let result = self.search_impl(queries, kbs, filters, params, login).await;
         match &result {
             Ok(chunks) => info!(chunks = chunks.len(), status = result.status()),
             Err(e) => info!(error = e.to_string(), status = result.status()),
@@ -51,15 +52,16 @@ impl SearchService {
         result
     }
 
-    #[instrument(skip(self, kb), fields(kb = %kb.name))]
+    #[instrument(skip(self, kb, login), fields(kb = %kb.name))]
     pub async fn search_in_kb(
         &self,
         queries: Vec<String>,
         kb: &KnowledgeBase,
         filters: &SearchFilter,
         params: &SearchParams,
+        login: &str,
     ) -> Result<Vec<SearchedChunk>, AppError> {
-        self.search_all(queries, std::slice::from_ref(kb), filters, params)
+        self.search_all(queries, std::slice::from_ref(kb), filters, params, login)
             .await
     }
 
@@ -69,6 +71,7 @@ impl SearchService {
         kbs: &[KnowledgeBase],
         filters: &SearchFilter,
         params: &SearchParams,
+        login: &str,
     ) -> Result<Vec<SearchedChunk>, AppError> {
         let unique = dedup_queries(queries);
         if unique.is_empty() {
@@ -90,6 +93,7 @@ impl SearchService {
             let query = query.clone();
             let params = *params;
 
+            let login = login.to_string();
             futures.push(async move {
                 search_one_query(
                     &qdrant_client,
@@ -99,6 +103,7 @@ impl SearchService {
                     dense_vector,
                     params,
                     filters,
+                    &login,
                 )
                 .await
             });
@@ -124,6 +129,7 @@ async fn search_one_query(
     dense_vector: Vec<f32>,
     params: SearchParams,
     filters: &SearchFilter,
+    login: &str,
 ) -> Result<Vec<SearchedChunk>, AppError> {
     let futures = kbs.iter().map(|kb| {
         let client = qdrant_client.clone();
@@ -132,7 +138,11 @@ async fn search_one_query(
         let dense_vector = dense_vector.clone();
         let query = query.to_string();
         async move {
-            let scoped = filters.scope(&kb.indexes);
+            let scoped = if kb.acl {
+                filters.scope(&kb.indexes).with_acl(login.to_string())
+            } else {
+                filters.scope(&kb.indexes)
+            };
             let chunks = client
                 .search_hybrid(
                     &kb_id,
@@ -452,6 +462,7 @@ mod tests {
         use super::*;
         use crate::config::{EmbeddingConfig, RerankConfig};
         use crate::domain::models::document::MimeType;
+        use crate::domain::models::document_chunk::DocumentChunk;
         use crate::infra::clients::embedding_client::EmbeddingClient;
         use crate::infra::clients::qdrant_client::QdrantClient;
         use crate::infra::clients::rerank_client::RerankClient;
@@ -460,7 +471,6 @@ mod tests {
 
         const MIGRATIONS: EmbeddedMigrations = embed_migrations!("migrations/");
 
-        const QDRANT_URL: &str = "http://127.0.0.1:6334";
         const EMBEDDING_BASE_URL: &str = "http://127.0.0.1:8888/v1";
         const EMBEDDING_MODEL: &str = "EMBEDDINGS";
         const EMBEDDING_DIMENSIONS: u32 = 1024;
@@ -468,6 +478,10 @@ mod tests {
         const RERANK_MODEL: &str = "RERANKER";
 
         static TEST_POOL: OnceCell<Pool> = OnceCell::const_new();
+
+        fn test_qdrant_url() -> String {
+            std::env::var("TEST_QDRANT_URL").unwrap_or_else(|_| "http://127.0.0.1:6334".to_string())
+        }
 
         fn test_db_url() -> String {
             std::env::var("TEST_DATABASE_URL")
@@ -515,8 +529,13 @@ mod tests {
 
         fn make_qdrant_client(test_id: &str) -> QdrantClient {
             let prefix = format!("test_search_{test_id}");
-            QdrantClient::new(QDRANT_URL, None, prefix, std::time::Duration::from_secs(30))
-                .expect("Failed to create Qdrant client")
+            QdrantClient::new(
+                &test_qdrant_url(),
+                None,
+                prefix,
+                std::time::Duration::from_secs(30),
+            )
+            .expect("Failed to create Qdrant client")
         }
 
         fn make_chunking_service() -> ChunkingService {
@@ -551,6 +570,7 @@ mod tests {
                     serde_json::json!({}),
                     None,
                     None,
+                    false,
                 )
                 .await
                 .expect("create_kb");
@@ -580,6 +600,7 @@ mod tests {
                     &[kb.clone()],
                     &SearchFilter::default(),
                     &params,
+                    "oidc/test",
                 )
                 .await
                 .expect("search");
@@ -634,6 +655,7 @@ mod tests {
                     serde_json::json!({}),
                     None,
                     None,
+                    false,
                 )
                 .await
                 .expect("create_kb");
@@ -663,6 +685,7 @@ mod tests {
                     &[kb.clone()],
                     &SearchFilter::default(),
                     &params,
+                    "oidc/test",
                 )
                 .await
                 .expect("search");
@@ -707,6 +730,7 @@ mod tests {
                         "priority": { "type": "integer" },
                         "updated_at": { "type": "datetime" }
                     })),
+                    false,
                 )
                 .await
                 .expect("create_kb");
@@ -761,6 +785,7 @@ mod tests {
                     kb,
                     &filter,
                     &params,
+                    "oidc/test",
                 )
                 .await
                 .expect("search_in_kb")
@@ -934,6 +959,7 @@ mod tests {
                     serde_json::json!({}),
                     None,
                     None,
+                    false,
                 )
                 .await
                 .expect("create_kb a");
@@ -945,6 +971,7 @@ mod tests {
                     serde_json::json!({}),
                     None,
                     None,
+                    false,
                 )
                 .await
                 .expect("create_kb b");
@@ -987,6 +1014,7 @@ mod tests {
                     &[kb_a.clone(), kb_b.clone()],
                     &SearchFilter::default(),
                     &params,
+                    "oidc/test",
                 )
                 .await
                 .expect("search_all");
@@ -1003,7 +1031,13 @@ mod tests {
 
             // Subset with only KB A: KB B must not leak in.
             let subset = search_service
-                .search_all(query, &[kb_a.clone()], &SearchFilter::default(), &params)
+                .search_all(
+                    query,
+                    &[kb_a.clone()],
+                    &SearchFilter::default(),
+                    &params,
+                    "oidc/test",
+                )
                 .await
                 .expect("search_all subset");
             assert!(!subset.is_empty(), "subset search must return chunks");
@@ -1020,6 +1054,356 @@ mod tests {
                 .delete_kb(kb_b.id)
                 .await
                 .expect("delete_kb b");
+        }
+
+        fn make_acl_chunk(
+            document_id: &str,
+            kb_id: KnowledgeBaseId,
+            content: &str,
+            metadata: serde_json::Value,
+        ) -> DocumentChunk {
+            DocumentChunk {
+                id: DocumentChunkId(Uuid::new_v4()),
+                document_id: DocumentId(document_id.to_string()),
+                kb_id,
+                chunk_index: 0,
+                chunk_total: 1,
+                chunk_offset: 0,
+                chunk_length: content.len(),
+                document_total_length: content.len(),
+                content: content.to_string(),
+                embedding: vec![0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8],
+                version: "v1".to_string(),
+                title: format!("Doc {document_id}"),
+                url: format!("https://example.com/{document_id}"),
+                metadata,
+            }
+        }
+
+        fn searched_doc_ids(chunks: &[SearchedChunk]) -> std::collections::HashSet<String> {
+            chunks.iter().map(|c| c.document_id.0.clone()).collect()
+        }
+
+        /// Qdrant-level ACL: a KB with `acl: true` only returns chunks whose
+        /// `metadata.acl` contains the login or that have no `acl`; a KB with
+        /// `acl: false` never injects the filter.
+        #[tokio::test]
+        #[ignore = "requires Postgres and Qdrant"]
+        async fn search_acl_restricts_chunks_by_login() {
+            let pool = get_or_create_test_pool().await;
+            let qdrant = make_qdrant_client("acl");
+            let knowledge_service = KnowledgeService::new(
+                pool.clone(),
+                make_chunking_service(),
+                qdrant.clone(),
+                make_embedding_client(),
+                8,
+            );
+
+            let kb_acl = knowledge_service
+                .create_kb(
+                    "acl".into(),
+                    "desc".into(),
+                    false,
+                    serde_json::json!({}),
+                    None,
+                    Some(serde_json::json!({ "section": { "type": "keyword" } })),
+                    true,
+                )
+                .await
+                .expect("create_kb acl");
+            let kb_open = knowledge_service
+                .create_kb(
+                    "open".into(),
+                    "desc".into(),
+                    false,
+                    serde_json::json!({}),
+                    None,
+                    None,
+                    false,
+                )
+                .await
+                .expect("create_kb open");
+
+            let query_vec = vec![0.1f32, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8];
+
+            let chunks = vec![
+                make_acl_chunk(
+                    "doc-a",
+                    kb_acl.id,
+                    "content of doc a",
+                    serde_json::json!({ "section": "alpha", "acl": ["oidc/alice"] }),
+                ),
+                make_acl_chunk(
+                    "doc-b",
+                    kb_acl.id,
+                    "content of doc b",
+                    serde_json::json!({ "section": "beta", "acl": ["oidc/bob"] }),
+                ),
+                make_acl_chunk(
+                    "doc-c",
+                    kb_acl.id,
+                    "content of doc c",
+                    serde_json::json!({}),
+                ),
+            ];
+            qdrant
+                .upsert_chunks(&kb_acl.id, &chunks, None)
+                .await
+                .expect("upsert acl kb chunks");
+
+            let filter_alice = SearchFilter::default().with_acl("oidc/alice".to_string());
+            let results = qdrant
+                .search_hybrid(
+                    &kb_acl.id,
+                    query_vec.clone(),
+                    "q",
+                    10,
+                    None,
+                    Some(&filter_alice),
+                )
+                .await
+                .expect("search as alice");
+            assert_eq!(
+                searched_doc_ids(&results),
+                ["doc-a", "doc-c"]
+                    .into_iter()
+                    .map(str::to_string)
+                    .collect::<std::collections::HashSet<_>>(),
+                "alice must see her chunk and the public one"
+            );
+
+            let filter_bob = SearchFilter::default().with_acl("oidc/bob".to_string());
+            let results = qdrant
+                .search_hybrid(
+                    &kb_acl.id,
+                    query_vec.clone(),
+                    "q",
+                    10,
+                    None,
+                    Some(&filter_bob),
+                )
+                .await
+                .expect("search as bob");
+            assert_eq!(
+                searched_doc_ids(&results),
+                ["doc-b", "doc-c"]
+                    .into_iter()
+                    .map(str::to_string)
+                    .collect::<std::collections::HashSet<_>>(),
+                "bob must see his chunk and the public one"
+            );
+
+            // User metadata filter AND acl filter: section=alpha and alice -> only doc-a.
+            let filter = SearchFilter::from_json_value(&serde_json::json!({ "section": "alpha" }))
+                .expect("valid filter")
+                .scope(&kb_acl.indexes)
+                .with_acl("oidc/alice".to_string());
+            let results = qdrant
+                .search_hybrid(&kb_acl.id, query_vec.clone(), "q", 10, None, Some(&filter))
+                .await
+                .expect("search filtered as alice");
+            assert_eq!(
+                searched_doc_ids(&results),
+                ["doc-a"].into_iter().map(str::to_string).collect(),
+                "section filter and acl must combine with AND"
+            );
+
+            // acl=false KB: no filter injected, the `acl` field is ignored.
+            let open_chunks = vec![
+                make_acl_chunk(
+                    "doc-d",
+                    kb_open.id,
+                    "content of doc d",
+                    serde_json::json!({ "acl": ["oidc/bob"] }),
+                ),
+                make_acl_chunk(
+                    "doc-e",
+                    kb_open.id,
+                    "content of doc e",
+                    serde_json::json!({}),
+                ),
+            ];
+            qdrant
+                .upsert_chunks(&kb_open.id, &open_chunks, None)
+                .await
+                .expect("upsert open kb chunks");
+            let results = qdrant
+                .search_hybrid(&kb_open.id, query_vec, "q", 10, None, None)
+                .await
+                .expect("search open kb");
+            assert_eq!(
+                searched_doc_ids(&results),
+                ["doc-d", "doc-e"]
+                    .into_iter()
+                    .map(str::to_string)
+                    .collect::<std::collections::HashSet<_>>(),
+                "acl=false KB must expose all chunks regardless of metadata.acl"
+            );
+
+            knowledge_service
+                .delete_kb(kb_acl.id)
+                .await
+                .expect("delete acl kb");
+            knowledge_service
+                .delete_kb(kb_open.id)
+                .await
+                .expect("delete open kb");
+        }
+
+        /// End-to-end per-KB ACL injection through `SearchService::search_all`:
+        /// a single call spanning one `acl: true` KB (only the login's and public
+        /// chunks are visible) and one `acl: false` KB (every chunk is visible and
+        /// `metadata.acl` is ignored).
+        #[tokio::test]
+        #[ignore = "requires Postgres, Qdrant, and embedding service"]
+        async fn search_all_injects_acl_per_kb() {
+            let pool = get_or_create_test_pool().await;
+            let qdrant = make_qdrant_client("acl_svc");
+            let embedding = make_embedding_client();
+            let rerank = make_rerank_client();
+            let knowledge_service = KnowledgeService::new(
+                pool.clone(),
+                make_chunking_service(),
+                qdrant.clone(),
+                embedding.clone(),
+                EMBEDDING_DIMENSIONS,
+            );
+
+            let kb_acl = knowledge_service
+                .create_kb(
+                    "acl".into(),
+                    "desc".into(),
+                    false,
+                    serde_json::json!({}),
+                    None,
+                    None,
+                    true,
+                )
+                .await
+                .expect("create_kb acl");
+            let kb_open = knowledge_service
+                .create_kb(
+                    "open".into(),
+                    "desc".into(),
+                    false,
+                    serde_json::json!({}),
+                    None,
+                    None,
+                    false,
+                )
+                .await
+                .expect("create_kb open");
+
+            // ACL KB: alice's doc, bob's doc, and a public doc. Open KB: a doc whose
+            // `metadata.acl` lists only bob (must still be visible to anyone).
+            let content = "Notes about the quarterly planning and budget review process.";
+            for (id, kb, metadata) in [
+                (
+                    "svc-a",
+                    &kb_acl,
+                    serde_json::json!({ "acl": ["oidc/alice"] }),
+                ),
+                ("svc-b", &kb_acl, serde_json::json!({ "acl": ["oidc/bob"] })),
+                ("svc-c", &kb_acl, serde_json::json!({})),
+                (
+                    "svc-d",
+                    &kb_open,
+                    serde_json::json!({ "acl": ["oidc/bob"] }),
+                ),
+            ] {
+                knowledge_service
+                    .create_document(
+                        id.to_string(),
+                        kb.id,
+                        format!("Doc {id}"),
+                        format!("https://example.com/{id}"),
+                        "v1".into(),
+                        MimeType::TextPlain,
+                        metadata,
+                        content.as_bytes().to_vec(),
+                    )
+                    .await
+                    .expect("create_document");
+            }
+
+            let search_service = SearchService::new(embedding, qdrant.clone(), rerank);
+            let params = SearchParams::try_new(10, 30, 30, 0.0, true).expect("valid params");
+            let filter = SearchFilter::default();
+
+            let docs_by_kb = |chunks: &[SearchedChunk]| -> HashMap<KnowledgeBaseId, std::collections::HashSet<String>> {
+                chunks
+                    .iter()
+                    .fold(HashMap::new(), |mut m, c| {
+                        m.entry(c.kb_id)
+                            .or_default()
+                            .insert(c.document_id.0.clone());
+                        m
+                    })
+            };
+
+            // alice: in the ACL KB only her chunk + the public one; in the open KB
+            // the bob-only chunk is still visible because no ACL filter is injected.
+            let all = search_service
+                .search_all(
+                    vec!["quarterly planning and budget review".to_string()],
+                    &[kb_acl.clone(), kb_open.clone()],
+                    &filter,
+                    &params,
+                    "oidc/alice",
+                )
+                .await
+                .expect("search_all as alice");
+            let by_kb = docs_by_kb(&all);
+            let acl_ids = by_kb.get(&kb_acl.id).cloned().unwrap_or_default();
+            let open_ids = by_kb.get(&kb_open.id).cloned().unwrap_or_default();
+            assert_eq!(
+                acl_ids,
+                ["svc-a", "svc-c"]
+                    .into_iter()
+                    .map(str::to_string)
+                    .collect::<std::collections::HashSet<_>>(),
+                "acl KB must expose only alice's chunk and the public one, got {acl_ids:?}"
+            );
+            assert_eq!(
+                open_ids,
+                ["svc-d"]
+                    .into_iter()
+                    .map(str::to_string)
+                    .collect::<std::collections::HashSet<_>>(),
+                "open KB must ignore metadata.acl, got {open_ids:?}"
+            );
+
+            // bob: symmetric — his chunk + the public one in the ACL KB, same open KB.
+            let all = search_service
+                .search_all(
+                    vec!["quarterly planning and budget review".to_string()],
+                    &[kb_acl.clone(), kb_open.clone()],
+                    &filter,
+                    &params,
+                    "oidc/bob",
+                )
+                .await
+                .expect("search_all as bob");
+            let by_kb = docs_by_kb(&all);
+            let acl_ids = by_kb.get(&kb_acl.id).cloned().unwrap_or_default();
+            assert_eq!(
+                acl_ids,
+                ["svc-b", "svc-c"]
+                    .into_iter()
+                    .map(str::to_string)
+                    .collect::<std::collections::HashSet<_>>(),
+                "acl KB must expose only bob's chunk and the public one, got {acl_ids:?}"
+            );
+
+            knowledge_service
+                .delete_kb(kb_acl.id)
+                .await
+                .expect("delete acl kb");
+            knowledge_service
+                .delete_kb(kb_open.id)
+                .await
+                .expect("delete open kb");
         }
     }
 }

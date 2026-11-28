@@ -616,7 +616,8 @@ paths:
       description: >
         Searches all KBs (or the `kbIds` subset; an unknown id is a 400).
         No filters are supported here — use `POST /api/kb/search/{kbId}` for
-        filtered single-KB search.
+        filtered single-KB search. In KBs with `acl: true`, results are
+        restricted to chunks the caller's login is allowed to see.
       security:
         - cookieAuth: []
           csrfToken: []
@@ -646,7 +647,9 @@ paths:
       summary: Search a single knowledge base
       description: >
         Searches one KB with optional `filters` (validated strictly against the
-        KB's indexable metadata fields; 400 on invalid input).
+        KB's indexable metadata fields; 400 on invalid input). When the KB has
+        `acl: true`, results are additionally restricted to chunks the caller's
+        login is allowed to see (see `KbDetailResponse.acl`).
       security:
         - cookieAuth: []
           csrfToken: []
@@ -1619,7 +1622,7 @@ components:
     KbDetailResponse:
       type: object
       required:
-        [id, name, description, renderedDescription, public, metadata, indexes, createdAt, updatedAt]
+        [id, name, description, renderedDescription, public, metadata, indexes, acl, createdAt, updatedAt]
       properties:
         id:
           type: string
@@ -1645,6 +1648,13 @@ components:
             Indexable metadata fields: `{"<field>": {"type": "<type>", "description": "<text>"}}`
             where type is one of `keyword`, `integer`, `float`, `bool`,
             `datetime`, `uuid`. Empty object when the KB has no indexes.
+        acl:
+          type: boolean
+          description: >
+            When true, search and document extraction in this KB are restricted
+            to the caller's user login: only chunks/documents whose
+            `metadata.acl` array contains the login (or that have no `acl`) are
+            visible.
         createdAt:
           type: string
           description: RFC 3339

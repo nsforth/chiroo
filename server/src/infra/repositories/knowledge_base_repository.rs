@@ -24,6 +24,7 @@ struct KnowledgeBaseDb {
     pub metadata: Value,
     pub language: Option<String>,
     pub indexes: Option<Value>,
+    pub acl: bool,
     pub created_at: NaiveDateTime,
     pub updated_at: NaiveDateTime,
 }
@@ -37,6 +38,7 @@ struct NewKnowledgeBaseDb {
     metadata: Value,
     language: Option<String>,
     indexes: Option<Value>,
+    acl: bool,
 }
 
 impl Into<KnowledgeBase> for KnowledgeBaseDb {
@@ -54,6 +56,7 @@ impl Into<KnowledgeBase> for KnowledgeBaseDb {
                     panic!("corrupt indexes for knowledge base {}: {e}", self.id)
                 }),
             },
+            acl: self.acl,
             created_at: self.created_at,
             updated_at: self.updated_at,
         }
@@ -72,6 +75,7 @@ pub async fn insert(
         metadata: cmd.metadata.clone(),
         language: cmd.language.clone(),
         indexes: cmd.indexes.clone(),
+        acl: cmd.acl,
     };
     let conn = pool.get().await.map_err(map_infra_error)?;
     conn.interact(|conn| {
@@ -133,6 +137,7 @@ pub async fn update(
     let public = kb.public;
     let metadata = kb.metadata.clone();
     let indexes = kb.indexes.to_value();
+    let acl = kb.acl;
     let conn = pool.get().await.map_err(map_infra_error)?;
     conn.interact(move |conn| {
         diesel::update(knowledge_bases::table.find(id))
@@ -142,6 +147,7 @@ pub async fn update(
                 knowledge_bases::public.eq(public),
                 knowledge_bases::metadata.eq(metadata),
                 knowledge_bases::indexes.eq(indexes),
+                knowledge_bases::acl.eq(acl),
                 knowledge_bases::updated_at.eq(diesel::dsl::now),
             ))
             .returning(KnowledgeBaseDb::as_returning())

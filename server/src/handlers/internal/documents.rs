@@ -205,7 +205,7 @@ pub async fn get_document_data(
 ) -> Result<impl IntoResponse, ErrorResponse> {
     let (doc, doc_data) = state
         .knowledge_service
-        .get_document_with_data(&DocumentId(id))
+        .get_document_with_data(&DocumentId(id), None)
         .await?
         .ok_or_else(|| (StatusCode::NOT_FOUND, "Document not found").into_response())?;
 

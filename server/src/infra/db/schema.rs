@@ -79,6 +79,7 @@ diesel::table! {
         metadata -> Json,
         language -> Nullable<Text>,
         indexes -> Nullable<Json>,
+        acl -> Bool,
         created_at -> Timestamptz,
         updated_at -> Timestamptz,
     }

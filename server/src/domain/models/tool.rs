@@ -6,6 +6,7 @@ use crate::domain::models::source::Source;
 
 /// The result of executing a tool: the raw JSON passed to the LLM plus any
 /// structured sources it discovered (for UI citation rendering).
+#[derive(Debug)]
 pub struct ToolExecution {
     pub output: Value,
     pub sources: Vec<Source>,

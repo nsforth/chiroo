@@ -12,6 +12,8 @@ pub(crate) struct Kb {
     pub(crate) indexes: Option<Value>,
     #[serde(default)]
     pub(crate) language: Option<String>,
+    #[serde(default)]
+    pub(crate) acl: bool,
     #[serde(rename = "createdAt")]
     pub(crate) created_at: String,
     #[serde(rename = "updatedAt")]
@@ -28,6 +30,7 @@ pub(crate) struct KbRequest {
     pub(crate) indexes: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) language: Option<String>,
+    pub(crate) acl: bool,
 }
 
 #[derive(Debug, Deserialize, Serialize)]

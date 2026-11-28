@@ -93,7 +93,8 @@ paths:
       description: >
         Full replace semantics: omitting `indexes` resets it to null, which
         removes the KB's Qdrant `metadata.*` field indexes on the following
-        sync.
+        sync. Omitting `acl` (or any other field with a default) resets it to
+        its default — for `acl` that is `false`.
       parameters:
         - $ref: "#/components/parameters/KbId"
       requestBody:
@@ -205,7 +206,11 @@ paths:
                 metadata:
                   type: string
                   default: ""
-                  description: JSON string with the document metadata
+                  description: >
+                    JSON string with the document metadata. An optional
+                    top-level `acl` key is a non-empty array of user logins
+                    allowed to access the document (effective only in KBs with
+                    `acl: true`; empty arrays and non-string items are 400).
                 data:
                   type: string
                   format: binary
@@ -320,7 +325,9 @@ paths:
                   description: Currently only `text/plain`
                 metadata:
                   type: string
-                  description: JSON string with the document metadata
+                  description: >
+                    JSON string with the document metadata; `acl` restrictions
+                    follow the same rules as in create.
                 data:
                   type: string
                   format: binary
@@ -358,6 +365,7 @@ paths:
                   type: string
                 metadata:
                   type: object
+                  description: Full metadata replacement; `acl` follows the same rules as in create.
       responses:
         "200":
           description: Updated document
@@ -659,6 +667,14 @@ components:
             salary:
               type: integer
               description: Annual salary
+        acl:
+          type: boolean
+          default: false
+          description: >
+            When true, search results and document extraction in this KB are
+            restricted to the caller's user login: only chunks/documents whose
+            `metadata.acl` array contains the login (or that have no `acl`)
+            are visible.
     UpdateKbRequest:
       type: object
       required: [name]
@@ -678,9 +694,15 @@ components:
           type: object
           nullable: true
           description: Same shape as in create; `null` clears the indexes.
+        acl:
+          type: boolean
+          default: false
+          description: >
+            Same as in create; toggles per-login chunk access. Full-replace
+            semantics: omitting it resets the KB's `acl` to `false`.
     KbResponse:
       type: object
-      required: [id, name, description, public, metadata, createdAt, updatedAt]
+      required: [id, name, description, public, metadata, acl, createdAt, updatedAt]
       properties:
         id:
           type: string
@@ -700,6 +722,9 @@ components:
           type: object
           nullable: true
           description: Indexable metadata fields (null when none)
+        acl:
+          type: boolean
+          description: Per-login chunk access restriction is enabled
         createdAt:
           type: string
           description: RFC 3339

@@ -1,8 +1,11 @@
 use chrono::NaiveDateTime;
 use diesel::deserialize::Queryable;
-use diesel::expression_methods::{BoolExpressionMethods, PgTextExpressionMethods};
+use diesel::expression_methods::{
+    BoolExpressionMethods, PgAnyJsonExpressionMethods, PgJsonbExpressionMethods,
+    PgTextExpressionMethods,
+};
 use diesel::{
-    ExpressionMethods, Insertable, OptionalExtension, QueryDsl, RunQueryDsl, Selectable,
+    ExpressionMethods, Insertable, JoinOnDsl, OptionalExtension, QueryDsl, RunQueryDsl, Selectable,
     SelectableHelper,
 };
 use serde_json::Value;
@@ -13,7 +16,7 @@ use crate::domain::models::document::{
     CreateDocument, Document, DocumentData, DocumentId, MimeType,
 };
 use crate::domain::models::knowledge_base::KnowledgeBaseId;
-use crate::infra::db::schema::{document_data, documents};
+use crate::infra::db::schema::{document_data, documents, knowledge_bases};
 use crate::infra::errors::{map_infra_error, InfraError};
 
 #[derive(Queryable, Selectable)]
@@ -245,32 +248,60 @@ pub async fn get_data_by_id(
     .map(|opt| opt.map(Into::into))
 }
 
-#[instrument(level = "debug", skip(pool))]
+#[instrument(level = "debug", skip(pool, acl_login))]
 pub async fn get_with_data(
     pool: &deadpool_diesel::postgres::Pool,
     id: &DocumentId,
+    acl_login: Option<&str>,
 ) -> Result<Option<(Document, Vec<u8>)>, InfraError> {
     let id_clone = id.0.clone();
+    let acl_login_owned = acl_login.map(str::to_owned);
     let conn = pool.get().await.map_err(map_infra_error)?;
     conn.interact(
         move |conn| -> Result<Option<(DocumentDb, Vec<u8>)>, diesel::result::Error> {
-            let doc: Option<DocumentDb> = documents::table
-                .find(&id_clone)
-                .select(DocumentDb::as_select())
-                .get_result::<DocumentDb>(conn)
-                .optional()?;
+            let id = &id_clone;
+            match acl_login_owned.as_deref() {
+                None => {
+                    let doc: Option<DocumentDb> = documents::table
+                        .find(id)
+                        .select(DocumentDb::as_select())
+                        .get_result::<DocumentDb>(conn)
+                        .optional()?;
 
-            let Some(doc) = doc else {
-                return Ok(None);
-            };
+                    let Some(doc) = doc else {
+                        return Ok(None);
+                    };
 
-            let data: Option<Vec<u8>> = document_data::table
-                .find(&id_clone)
-                .select(document_data::data)
-                .get_result::<Vec<u8>>(conn)
-                .optional()?;
+                    let data: Option<Vec<u8>> = document_data::table
+                        .find(id)
+                        .select(document_data::data)
+                        .get_result::<Vec<u8>>(conn)
+                        .optional()?;
 
-            Ok(data.map(|d| (doc, d)))
+                    Ok(data.map(|d| (doc, d)))
+                },
+                Some(login) => {
+                    let acl_field = documents::metadata
+                        .cast::<diesel::sql_types::Jsonb>()
+                        .retrieve_as_object("acl");
+                    let predicate = knowledge_bases::acl
+                        .eq(false)
+                        .or(acl_field.clone().is_null())
+                        .or(acl_field.has_key(login));
+                    documents::table
+                        .find(id)
+                        .inner_join(
+                            knowledge_bases::table.on(documents::kb_id.eq(knowledge_bases::id)),
+                        )
+                        .inner_join(
+                            document_data::table.on(document_data::document_id.eq(documents::id)),
+                        )
+                        .filter(predicate)
+                        .select((DocumentDb::as_select(), document_data::data))
+                        .get_result::<(DocumentDb, Vec<u8>)>(conn)
+                        .optional()
+                },
+            }
         },
     )
     .await

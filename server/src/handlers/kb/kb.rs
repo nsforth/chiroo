@@ -47,6 +47,7 @@ pub struct KbDetailResponse {
     pub metadata: Value,
     pub language: Option<String>,
     pub indexes: Value,
+    pub acl: bool,
     #[serde(rename = "createdAt")]
     pub created_at: String,
     #[serde(rename = "updatedAt")]
@@ -68,6 +69,7 @@ impl KbDetailResponse {
                 .indexes
                 .to_value()
                 .unwrap_or_else(|| Value::Object(serde_json::Map::new())),
+            acl: kb.acl,
             created_at: kb.created_at.and_utc().to_rfc3339(),
             updated_at: kb.updated_at.and_utc().to_rfc3339(),
         })

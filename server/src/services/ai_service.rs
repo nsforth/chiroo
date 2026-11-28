@@ -20,7 +20,7 @@ use crate::domain::models::source::Source;
 use crate::domain::models::stream_event::{FinishReason, MessageStreamEvent};
 use crate::domain::models::token_usage::TokenUsage;
 use crate::domain::models::tool::LLMTool;
-use crate::domain::models::user::UserId;
+use crate::domain::models::user::{User, UserId};
 use crate::errors::AppError;
 use crate::infra::clients::llm_client::LlmClient;
 use crate::operation_result::OperationResult;
@@ -110,13 +110,12 @@ impl AiService {
         AppError,
     > {
         let user = self.user_service.get_user(auth_user.user_id).await?;
-        let user_name = user.name.clone().unwrap_or_else(|| user.username.clone());
 
         let result = match request {
             StreamRequest::Submit {
                 user_message,
                 model,
-            } => Ok(self.stream_new(chat_id, &model, user_message, user_name)),
+            } => Ok(self.stream_new(chat_id, &model, user_message, user.clone())),
             StreamRequest::Edit {
                 user_message,
                 scenario_id,
@@ -126,7 +125,7 @@ impl AiService {
                     .get_scenario(chat_id, scenario_id)
                     .await?
                     .ok_or_else(|| AppError::NotFound("Scenario not found".to_string()))?;
-                self.rerun_scenario(chat_id, scenario, user_message, user_name)
+                self.rerun_scenario(chat_id, scenario, user_message, user.clone())
                     .await
             },
             StreamRequest::Regenerate { scenario_id } => {
@@ -139,7 +138,7 @@ impl AiService {
                     .user_message()
                     .cloned()
                     .ok_or_else(|| AppError::NotFound("User message not found".to_string()))?;
-                self.rerun_scenario(chat_id, scenario, user_message, user_name)
+                self.rerun_scenario(chat_id, scenario, user_message, user.clone())
                     .await
             },
             StreamRequest::Continue => {
@@ -154,7 +153,7 @@ impl AiService {
                     .ok_or_else(|| {
                         AppError::BadRequest("No incomplete scenario to continue".to_string())
                     })?;
-                Ok(self.stream_continue(chat_id, scenario, user_name))
+                Ok(self.stream_continue(chat_id, scenario, user))
             },
         };
         match &result {
@@ -169,7 +168,7 @@ impl AiService {
         chat_id: ChatId,
         scenario: Scenario,
         user_message: Message,
-        user_name: String,
+        user: User,
     ) -> Result<
         (
             ScenarioId,
@@ -184,16 +183,16 @@ impl AiService {
         self.scenario_service
             .delete_scenarios_after(chat_id, scenario.created_at)
             .await?;
-        Ok(self.stream_new(chat_id, &model, user_message, user_name))
+        Ok(self.stream_new(chat_id, &model, user_message, user))
     }
 
-    #[instrument(skip(self, user_message, user_name))]
+    #[instrument(skip(self, user_message, user))]
     pub fn stream_new(
         &self,
         chat_id: ChatId,
         model: &str,
         user_message: Message,
-        user_name: String,
+        user: User,
     ) -> (
         ScenarioId,
         MessageId,
@@ -213,7 +212,7 @@ impl AiService {
             model.to_string(),
             scenario,
             assistant_message_id,
-            user_name,
+            user,
             true,
             None,
             None,
@@ -231,7 +230,7 @@ impl AiService {
         &self,
         chat_id: ChatId,
         scenario: Scenario,
-        user_name: String,
+        user: User,
     ) -> (
         ScenarioId,
         MessageId,
@@ -249,7 +248,7 @@ impl AiService {
             model,
             scenario,
             assistant_message_id,
-            user_name,
+            user,
             false,
             None,
             None,
@@ -270,7 +269,6 @@ impl AiService {
         user_id: UserId,
     ) -> Result<Scenario, AppError> {
         let user = self.user_service.get_user(user_id).await?;
-        let user_name = user.name.clone().unwrap_or_else(|| user.username.clone());
 
         let scenario = Scenario::new(
             chat_id,
@@ -286,7 +284,7 @@ impl AiService {
             model.to_string(),
             scenario,
             assistant_message_id,
-            user_name,
+            user,
             true,
             Some(history),
             client_system,
@@ -321,7 +319,7 @@ impl AiService {
         model: String,
         scenario: Scenario,
         assistant_message_id: MessageId,
-        user_name: String,
+        user: User,
         is_new: bool,
         provided_history: Option<Vec<Message>>,
         client_system: Option<String>,
@@ -358,7 +356,7 @@ impl AiService {
                 &model,
                 scenario,
                 assistant_message_id,
-                user_name,
+                user,
                 is_new,
                 provided_history,
                 client_system,
@@ -395,13 +393,14 @@ async fn run_scenario(
     model: &str,
     mut scenario: Scenario,
     assistant_message_id: MessageId,
-    user_name: String,
+    user: User,
     is_new: bool,
     provided_history: Option<Vec<Message>>,
     client_system: Option<String>,
     tx: mpsc::Sender<MessageStreamEvent>,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let definition = scenario_by_name(model).unwrap_or_else(simple);
+    let user_name = user.name.clone().unwrap_or_else(|| user.username.clone());
 
     let scenario_sampling = definition
         .sampling_preset
@@ -471,7 +470,7 @@ async fn run_scenario(
     };
 
     let tool_projectors =
-        create_tool_projectors(&search_service, &knowledge_service, search_params);
+        create_tool_projectors(&search_service, &knowledge_service, search_params, &user);
     project_history_tools(&mut history, &tool_projectors);
 
     let next_round = scenario.rounds.len().saturating_sub(1); // assistant rounds already stored
@@ -504,6 +503,7 @@ async fn run_scenario(
             &search_service,
             &knowledge_service,
             search_params,
+            &user,
         );
 
         let params = round_def.to_run_params(

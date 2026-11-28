@@ -18,6 +18,7 @@ pub struct CreateKnowledgeBase {
     pub metadata: Value,
     pub language: Option<String>,
     pub indexes: Option<Value>,
+    pub acl: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -29,6 +30,7 @@ pub struct KnowledgeBase {
     pub metadata: Value,
     pub language: Option<String>,
     pub indexes: KbIndexes,
+    pub acl: bool,
     pub created_at: NaiveDateTime,
     pub updated_at: NaiveDateTime,
 }
@@ -61,6 +63,7 @@ mod tests {
             metadata,
             language: None,
             indexes: KbIndexes::default(),
+            acl: false,
             created_at: NaiveDateTime::MIN,
             updated_at: NaiveDateTime::MIN,
         }

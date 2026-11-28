@@ -58,6 +58,8 @@ struct LocalDocMeta {
     version: Option<String>,
     #[serde(default)]
     metadata: Option<Value>,
+    #[serde(default)]
+    acl: Option<Vec<String>>,
 }
 
 #[derive(Debug)]
@@ -120,12 +122,34 @@ fn parse_sidecar(md_path: &Path) -> Result<LocalDocMeta> {
             url: None,
             version: None,
             metadata: None,
+            acl: None,
         });
     }
     let text = fs::read_to_string(&json_path)
         .with_context(|| format!("failed to read {}", json_path.display()))?;
     serde_json::from_str(&text)
         .with_context(|| format!("invalid sidecar JSON {}", json_path.display()))
+}
+
+/// Merge a top-level sidecar `acl` into the document metadata.
+///
+/// A present `acl` overrides whatever `metadata` already held (resetting a
+/// non-object metadata to an empty object first). An empty `acl` is an error,
+/// mirroring the server's 400 on an empty `acl`.
+fn apply_acl(metadata: Value, acl: Option<&[String]>) -> Result<Value> {
+    let Some(acl) = acl else {
+        return Ok(metadata);
+    };
+    if acl.is_empty() {
+        bail!("sidecar `acl` must be a non-empty list of user logins");
+    }
+    let mut metadata = if metadata.is_object() {
+        metadata
+    } else {
+        serde_json::json!({})
+    };
+    metadata["acl"] = serde_json::json!(acl);
+    Ok(metadata)
 }
 
 fn build_local_doc(file: &Path, id: &str) -> Result<LocalDoc> {
@@ -136,7 +160,10 @@ fn build_local_doc(file: &Path, id: &str) -> Result<LocalDoc> {
     };
     let title = meta.title.unwrap_or_else(|| file_stem(file));
     let url = meta.url.unwrap_or_default();
-    let metadata = meta.metadata.unwrap_or_else(|| serde_json::json!({}));
+    let metadata = apply_acl(
+        meta.metadata.unwrap_or_else(|| serde_json::json!({})),
+        meta.acl.as_deref(),
+    )?;
     Ok(LocalDoc {
         id: id.to_string(),
         path: file.to_path_buf(),
@@ -397,4 +424,49 @@ async fn cmd_sync_kb_markdown(api: &Api, dir: &Path, kb: &str, opts: SyncOptions
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::apply_acl;
+
+    #[test]
+    fn acl_merges_into_metadata() {
+        let out = apply_acl(json!({ "k": "v" }), Some(&["oidc/alice".to_string()])).unwrap();
+        assert_eq!(out["k"], "v");
+        assert_eq!(out["acl"], json!(["oidc/alice"]));
+    }
+
+    #[test]
+    fn acl_overrides_metadata_acl() {
+        let out = apply_acl(
+            json!({ "acl": ["oidc/old"] }),
+            Some(&["oidc/new".to_string()]),
+        )
+        .unwrap();
+        assert_eq!(out["acl"], json!(["oidc/new"]));
+    }
+
+    #[test]
+    fn acl_empty_is_error() {
+        let err = apply_acl(json!({}), Some(&[])).expect_err("empty acl must fail");
+        let msg = format!("{err:#}");
+        assert!(msg.contains("acl"), "{msg}");
+    }
+
+    #[test]
+    fn no_acl_leaves_metadata_unchanged() {
+        let out = apply_acl(json!({ "k": "v" }), None).unwrap();
+        assert_eq!(out, json!({ "k": "v" }));
+        assert!(out.get("acl").is_none());
+    }
+
+    #[test]
+    fn acl_with_non_object_metadata_resets_to_object() {
+        let out = apply_acl(json!("weird"), Some(&["oidc/a".to_string()])).unwrap();
+        assert!(out.is_object());
+        assert_eq!(out["acl"], json!(["oidc/a"]));
+    }
 }

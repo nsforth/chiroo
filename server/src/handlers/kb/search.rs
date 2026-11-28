@@ -9,6 +9,7 @@ use serde_json::{json, Value};
 use uuid::Uuid;
 
 use crate::config::Config;
+use crate::domain::models::auth_user::AuthUser;
 use crate::domain::models::document_chunk::SearchedChunk;
 use crate::domain::models::knowledge_base::{KnowledgeBase, KnowledgeBaseId};
 use crate::domain::models::search_filter::SearchFilter;
@@ -98,6 +99,7 @@ impl SearchedChunkResponse {
 
 pub async fn search_all(
     State(state): State<AppState>,
+    auth_user: AuthUser,
     JsonExtractor(body): JsonExtractor<SearchAllRequest>,
 ) -> Result<Json<SearchResponse>, ErrorResponse> {
     let queries = non_empty_queries(&body.queries)?;
@@ -110,13 +112,16 @@ pub async fn search_all(
         body.rerank.unwrap_or(true),
     )?;
 
+    let user = state.user_service.get_user(auth_user.user_id).await?;
+    let login = user.login();
+
     let kb_ids = body
         .kb_ids
         .map(|ids| ids.into_iter().map(KnowledgeBaseId).collect());
     let kbs = state.knowledge_service.list_kbs_with_filter(kb_ids).await?;
     let chunks = state
         .search_service
-        .search_all(queries, &kbs, &SearchFilter::default(), &params)
+        .search_all(queries, &kbs, &SearchFilter::default(), &params, &login)
         .await?;
 
     Ok(Json(search_response(chunks, &kbs)))
@@ -124,6 +129,7 @@ pub async fn search_all(
 
 pub async fn search_in_kb(
     State(state): State<AppState>,
+    auth_user: AuthUser,
     PathExtractor(id): PathExtractor<Uuid>,
     JsonExtractor(body): JsonExtractor<SearchInKbRequest>,
 ) -> Result<Json<SearchResponse>, ErrorResponse> {
@@ -136,6 +142,9 @@ pub async fn search_in_kb(
         body.reranker_threshold,
         body.rerank.unwrap_or(true),
     )?;
+
+    let user = state.user_service.get_user(auth_user.user_id).await?;
+    let login = user.login();
 
     let kb = state
         .knowledge_service
@@ -154,7 +163,7 @@ pub async fn search_in_kb(
 
     let chunks = state
         .search_service
-        .search_in_kb(queries, &kb, &filters, &params)
+        .search_in_kb(queries, &kb, &filters, &params, &login)
         .await?;
 
     Ok(Json(search_response(chunks, std::slice::from_ref(&kb))))

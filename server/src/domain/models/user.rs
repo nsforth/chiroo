@@ -12,7 +12,7 @@ impl fmt::Display for UserId {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct User {
     pub id: UserId,
     pub sso_id: String,
@@ -23,4 +23,36 @@ pub struct User {
     pub avatar_url: Option<String>,
     pub admin: bool,
     pub created_at: NaiveDateTime,
+}
+
+impl User {
+    /// The user's login in the `{sso_provider}/{username}` form.
+    pub fn login(&self) -> String {
+        format!("{}/{}", self.sso_provider, self.username)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn user(sso_provider: &str, username: &str) -> User {
+        User {
+            id: UserId(Uuid::new_v4()),
+            sso_id: "sso".into(),
+            sso_provider: sso_provider.into(),
+            name: None,
+            username: username.into(),
+            email: None,
+            avatar_url: None,
+            admin: false,
+            created_at: NaiveDateTime::MIN,
+        }
+    }
+
+    #[test]
+    fn login_uses_provider_slash_username() {
+        let u = user("oidc", "ivan.ivanov");
+        assert_eq!(u.login(), "oidc/ivan.ivanov");
+    }
 }

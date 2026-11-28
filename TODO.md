@@ -10,6 +10,18 @@ Needs:
 - Backend `POST /api/auth/logout` — delete session from DB, clear cookies
 - Keycloak RP-Initiated Logout to end the session on the provider side
 
+### Multi-provider SSO: global `UNIQUE users.username`
+
+The init migration creates `UNIQUE INDEX users_username_key ON users (username)`. Once a second
+SSO provider is enabled, a user with the same username in a different provider cannot exist —
+the upsert violates `users_username_key` and SSO login fails (reproduced in the test DB). This
+breaks the `{sso_provider}/{username}` login model, where same-username users in different
+providers are different people and must coexist.
+
+Needs a migration to a composite unique on `(sso_provider, username)` (or dropping the username
+unique in favor of `sso_id` only), plus a fix for anything that resolves users by username alone
+(e.g. `user_service::get_user_by_username`) — the lookup must become provider-aware.
+
 ---
 
 ## Features

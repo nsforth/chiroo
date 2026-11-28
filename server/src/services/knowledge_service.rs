@@ -69,6 +69,28 @@ impl KnowledgeService {
         Ok(text)
     }
 
+    /// The `acl` metadata field, when present (and not null), must be a
+    /// non-empty array of non-empty user login strings.
+    fn validate_document_acl(metadata: &Value) -> Result<(), AppError> {
+        let Some(v) = metadata.get("acl") else {
+            return Ok(());
+        };
+        if v.is_null() {
+            return Ok(());
+        }
+        let items = v
+            .as_array()
+            .ok_or_else(|| AppError::BadRequest(acl_bad_input().into()))?;
+        if items.is_empty()
+            || items
+                .iter()
+                .any(|item| item.as_str().is_none() || item.as_str().is_some_and(str::is_empty))
+        {
+            return Err(AppError::BadRequest(acl_bad_input().into()));
+        }
+        Ok(())
+    }
+
     #[instrument(skip(self, metadata))]
     pub async fn create_kb(
         &self,
@@ -78,6 +100,7 @@ impl KnowledgeService {
         metadata: Value,
         language: Option<String>,
         indexes: Option<Value>,
+        acl: bool,
     ) -> Result<KnowledgeBase, AppError> {
         let indexes = indexes.filter(|v| !v.is_null());
         let parsed_indexes = match &indexes {
@@ -91,6 +114,7 @@ impl KnowledgeService {
             metadata,
             language,
             indexes,
+            acl,
         };
         let result = knowledge_base_repository::insert(&self.pool, &cmd).await;
         if let Err(e) = &result {
@@ -122,7 +146,7 @@ impl KnowledgeService {
 
         if let Err(e) = self
             .qdrant_client
-            .sync_field_indexes(&kb.id, &parsed_indexes.unwrap_or_default())
+            .sync_field_indexes(&kb.id, &parsed_indexes.unwrap_or_default(), acl)
             .await
         {
             info!(
@@ -185,6 +209,7 @@ impl KnowledgeService {
         public: bool,
         metadata: Value,
         indexes: Option<Value>,
+        acl: bool,
     ) -> Result<KnowledgeBase, AppError> {
         let indexes = indexes.filter(|v| !v.is_null());
         let parsed_indexes = match &indexes {
@@ -199,6 +224,7 @@ impl KnowledgeService {
             metadata,
             language: None,
             indexes: parsed_indexes.clone().unwrap_or_default(),
+            acl,
             created_at: chrono::NaiveDateTime::MIN,
             updated_at: chrono::NaiveDateTime::MIN,
         };
@@ -217,7 +243,7 @@ impl KnowledgeService {
 
         if let Err(e) = self
             .qdrant_client
-            .sync_field_indexes(&kb.id, &kb.indexes)
+            .sync_field_indexes(&kb.id, &kb.indexes, acl)
             .await
         {
             info!(
@@ -269,6 +295,7 @@ impl KnowledgeService {
         data: Vec<u8>,
     ) -> Result<Document, AppError> {
         let text = Self::validate_document_params(&mime_type, &data)?;
+        Self::validate_document_acl(&metadata)?;
 
         let kb = knowledge_base_repository::get_by_id(&self.pool, kb_id)
             .await?
@@ -363,8 +390,9 @@ impl KnowledgeService {
     pub async fn get_document_with_data(
         &self,
         id: &DocumentId,
+        acl_login: Option<&str>,
     ) -> Result<Option<(Document, DocumentData)>, AppError> {
-        let result = document_repository::get_with_data(&self.pool, id).await;
+        let result = document_repository::get_with_data(&self.pool, id, acl_login).await;
         match &result {
             Ok(Some(_)) => info!(status = "success"),
             Ok(None) => info!(status = "not_found"),
@@ -391,6 +419,7 @@ impl KnowledgeService {
         data: Vec<u8>,
     ) -> Result<Document, AppError> {
         let text = Self::validate_document_params(&mime_type, &data)?;
+        Self::validate_document_acl(&metadata)?;
 
         let existing = self
             .get_document(id)
@@ -433,6 +462,8 @@ impl KnowledgeService {
         url: String,
         metadata: Value,
     ) -> Result<Document, AppError> {
+        Self::validate_document_acl(&metadata)?;
+
         let doc = self
             .get_document(id)
             .await?
@@ -651,6 +682,10 @@ impl KnowledgeService {
     }
 }
 
+fn acl_bad_input() -> &'static str {
+    "document metadata 'acl' must be a non-empty array of user login strings (e.g. [\"oidc/user\"])"
+}
+
 /// Filter the KB list down to the given ids; `None` means "all KBs". Unknown
 /// ids are a 400.
 fn filter_kbs_by_ids(
@@ -756,6 +791,7 @@ mod tests {
                 metadata: serde_json::Value::Null,
                 language: None,
                 indexes: KbIndexes::default(),
+                acl: false,
                 created_at: chrono::NaiveDateTime::MIN,
                 updated_at: chrono::NaiveDateTime::MIN,
             }
@@ -784,6 +820,46 @@ mod tests {
             let a = make_kb(Uuid::new_v4());
             let err = filter_kbs_by_ids(vec![a], Some(vec![KnowledgeBaseId(Uuid::new_v4())]))
                 .unwrap_err();
+            assert!(matches!(err, AppError::BadRequest(_)));
+        }
+
+        #[test]
+        fn validate_document_acl_absent_and_null_are_ok() {
+            assert!(KnowledgeService::validate_document_acl(&serde_json::json!({})).is_ok());
+            assert!(
+                KnowledgeService::validate_document_acl(&serde_json::json!({ "acl": null }))
+                    .is_ok()
+            );
+        }
+
+        #[test]
+        fn validate_document_acl_accepts_login_strings() {
+            let meta = serde_json::json!({ "acl": ["oidc/alice", "oidc/bob"] });
+            assert!(KnowledgeService::validate_document_acl(&meta).is_ok());
+        }
+
+        #[test]
+        fn validate_document_acl_rejects_empty_array() {
+            let err = KnowledgeService::validate_document_acl(&serde_json::json!({ "acl": [] }))
+                .expect_err("empty acl must be rejected");
+            assert!(matches!(err, AppError::BadRequest(_)));
+        }
+
+        #[test]
+        fn validate_document_acl_rejects_non_array() {
+            let err =
+                KnowledgeService::validate_document_acl(&serde_json::json!({ "acl": "oidc/a" }))
+                    .expect_err("non-array acl must be rejected");
+            assert!(matches!(err, AppError::BadRequest(_)));
+        }
+
+        #[test]
+        fn validate_document_acl_rejects_non_string_items() {
+            let err = KnowledgeService::validate_document_acl(&serde_json::json!({ "acl": [1] }))
+                .expect_err("non-string item must be rejected");
+            assert!(matches!(err, AppError::BadRequest(_)));
+            let err = KnowledgeService::validate_document_acl(&serde_json::json!({ "acl": [""] }))
+                .expect_err("empty-string item must be rejected");
             assert!(matches!(err, AppError::BadRequest(_)));
         }
     }
@@ -880,6 +956,7 @@ mod tests {
                     serde_json::json!({}),
                     None,
                     None,
+                    false,
                 )
                 .await
                 .expect("create_kb");
@@ -936,6 +1013,7 @@ mod tests {
                     serde_json::json!({}),
                     None,
                     None,
+                    false,
                 )
                 .await
                 .expect("create_kb");
@@ -1015,6 +1093,7 @@ mod tests {
                     serde_json::json!({}),
                     None,
                     None,
+                    false,
                 )
                 .await
                 .expect("create_kb");
@@ -1092,6 +1171,7 @@ mod tests {
                     serde_json::json!({}),
                     None,
                     None,
+                    false,
                 )
                 .await
                 .expect("create_kb");
@@ -1148,6 +1228,7 @@ mod tests {
                     serde_json::json!({}),
                     None,
                     None,
+                    false,
                 )
                 .await
                 .expect("create_kb");
@@ -1246,6 +1327,7 @@ mod tests {
                     serde_json::json!({}),
                     None,
                     None,
+                    false,
                 )
                 .await
                 .expect("create_kb");
@@ -1298,6 +1380,7 @@ mod tests {
                     serde_json::json!({}),
                     None,
                     None,
+                    false,
                 )
                 .await
                 .expect("create_kb");
@@ -1385,6 +1468,7 @@ mod tests {
                         serde_json::json!({}),
                         None,
                         Some(indexes),
+                        false,
                     )
                     .await
                     .expect_err("invalid indexes must be rejected");
@@ -1415,6 +1499,7 @@ mod tests {
                     serde_json::json!({}),
                     None,
                     Some(serde_json::json!({ "section": { "type": "keyword" } })),
+                    false,
                 )
                 .await
                 .expect("create_kb");
@@ -1439,6 +1524,7 @@ mod tests {
                     false,
                     serde_json::json!({}),
                     Some(serde_json::json!({ "priority": { "type": "integer" } })),
+                    false,
                 )
                 .await
                 .expect("update_kb");
@@ -1457,6 +1543,7 @@ mod tests {
                     false,
                     serde_json::json!({}),
                     None,
+                    false,
                 )
                 .await
                 .expect("update_kb");
@@ -1495,6 +1582,7 @@ mod tests {
                     serde_json::json!({}),
                     None,
                     Some(serde_json::json!({ "section": { "type": "keyword" } })),
+                    false,
                 )
                 .await
                 .expect("create_kb");
@@ -1507,6 +1595,7 @@ mod tests {
                     false,
                     serde_json::json!({}),
                     Some(serde_json::json!({ "a.b": { "type": "keyword" } })),
+                    false,
                 )
                 .await
                 .expect_err("invalid indexes must be rejected");
@@ -1519,6 +1608,156 @@ mod tests {
             );
 
             service.delete_kb(kb.id).await.expect("delete_kb");
+        }
+
+        /// Extract ACL: a document in an `acl` KB is only readable by logins
+        /// listed in its `metadata.acl` (or without one); denial is
+        /// indistinguishable from a missing document. Documents in an
+        /// `acl=false` KB are readable by anyone even if they carry an `acl`
+        /// field.
+        #[tokio::test]
+        #[ignore = "requires Postgres and Qdrant"]
+        async fn extract_document_enforces_acl() {
+            use crate::domain::models::tool::{LLMTool, ToolExecution};
+            use crate::services::tools::knowledge_base::ExtractDocumentTool;
+
+            async fn run_extract(
+                tool: &mut ExtractDocumentTool,
+                document_id: &str,
+            ) -> Result<ToolExecution, String> {
+                let args = serde_json::json!({ "document_id": document_id });
+                tool.execute(&args.to_string()).await
+            }
+
+            async fn insert_doc(
+                pool: &Pool,
+                kb_id: KnowledgeBaseId,
+                id: &str,
+                metadata: serde_json::Value,
+            ) -> Document {
+                let cmd = CreateDocument {
+                    id: id.to_string(),
+                    kb_id,
+                    title: format!("Doc {id}"),
+                    url: format!("https://example.com/{id}"),
+                    version: "v1".to_string(),
+                    mime_type: MimeType::TextPlain,
+                    metadata,
+                };
+                let data = b"some document text".to_vec();
+                crate::infra::repositories::document_repository::insert(pool, &cmd, &data)
+                    .await
+                    .expect("insert document")
+            }
+
+            let pool = get_or_create_test_pool().await;
+            let qdrant = make_qdrant_client("extract_acl");
+            let service = KnowledgeService::new(
+                pool.clone(),
+                make_chunking_service(),
+                qdrant,
+                make_embedding_client(),
+                8,
+            );
+
+            let kb_acl = service
+                .create_kb(
+                    "acl".into(),
+                    "desc".into(),
+                    false,
+                    serde_json::json!({}),
+                    None,
+                    None,
+                    true,
+                )
+                .await
+                .expect("create_kb acl");
+            let kb_open = service
+                .create_kb(
+                    "open".into(),
+                    "desc".into(),
+                    false,
+                    serde_json::json!({}),
+                    None,
+                    None,
+                    false,
+                )
+                .await
+                .expect("create_kb open");
+
+            let doc_a = "doc-a";
+            let doc_b = "doc-b";
+            let doc_c = "doc-c";
+            let doc_d = "doc-d";
+            insert_doc(
+                &pool,
+                kb_acl.id,
+                doc_a,
+                serde_json::json!({ "acl": ["oidc/alice"] }),
+            )
+            .await;
+            insert_doc(
+                &pool,
+                kb_acl.id,
+                doc_b,
+                serde_json::json!({ "acl": ["oidc/bob"] }),
+            )
+            .await;
+            insert_doc(&pool, kb_acl.id, doc_c, serde_json::json!({})).await;
+            insert_doc(
+                &pool,
+                kb_open.id,
+                doc_d,
+                serde_json::json!({ "acl": ["oidc/bob"] }),
+            )
+            .await;
+
+            let make_tool =
+                |login: &str| ExtractDocumentTool::new(service.clone(), login.to_string());
+
+            // alice: A and C succeed, B is denied.
+            let out = run_extract(&mut make_tool("oidc/alice"), doc_a)
+                .await
+                .expect("alice can read A");
+            assert!(
+                out.output.get("metadata").is_some(),
+                "success output must carry the metadata"
+            );
+            assert_eq!(
+                out.output["metadata"],
+                serde_json::json!({ "acl": ["oidc/alice"] })
+            );
+            run_extract(&mut make_tool("oidc/alice"), doc_c)
+                .await
+                .expect("alice can read C");
+            let err = run_extract(&mut make_tool("oidc/alice"), doc_b)
+                .await
+                .expect_err("alice must not read B");
+            assert_eq!(err, format!("Document not found: {doc_b}"));
+
+            // bob: B and C succeed, A is denied.
+            run_extract(&mut make_tool("oidc/bob"), doc_b)
+                .await
+                .expect("bob can read B");
+            run_extract(&mut make_tool("oidc/bob"), doc_c)
+                .await
+                .expect("bob can read C");
+            let err = run_extract(&mut make_tool("oidc/bob"), doc_a)
+                .await
+                .expect_err("bob must not read A");
+            assert_eq!(err, format!("Document not found: {doc_a}"));
+
+            // doc D is in an acl=false KB: readable by anyone despite its acl field.
+            let out = run_extract(&mut make_tool("oidc/alice"), doc_d)
+                .await
+                .expect("anyone can read doc D (KB acl off)");
+            assert_eq!(
+                out.output["metadata"],
+                serde_json::json!({ "acl": ["oidc/bob"] })
+            );
+
+            service.delete_kb(kb_acl.id).await.expect("delete acl kb");
+            service.delete_kb(kb_open.id).await.expect("delete open kb");
         }
     }
 }

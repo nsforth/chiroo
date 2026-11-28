@@ -24,6 +24,8 @@ pub struct CreateKbRequest {
     pub language: Option<String>,
     #[serde(default)]
     pub indexes: Option<Value>,
+    #[serde(default)]
+    pub acl: bool,
 }
 
 #[derive(Serialize)]
@@ -35,6 +37,7 @@ pub struct KbResponse {
     pub metadata: Value,
     pub language: Option<String>,
     pub indexes: Option<Value>,
+    pub acl: bool,
     #[serde(rename = "createdAt")]
     pub created_at: String,
     #[serde(rename = "updatedAt")]
@@ -51,6 +54,7 @@ impl From<KnowledgeBase> for KbResponse {
             metadata: kb.metadata,
             language: kb.language,
             indexes: kb.indexes.to_value(),
+            acl: kb.acl,
             created_at: kb.created_at.and_utc().to_rfc3339(),
             updated_at: kb.updated_at.and_utc().to_rfc3339(),
         }
@@ -68,6 +72,8 @@ pub struct UpdateKbRequest {
     pub metadata: Value,
     #[serde(default)]
     pub indexes: Option<Value>,
+    #[serde(default)]
+    pub acl: bool,
 }
 
 pub async fn create_kb(
@@ -83,6 +89,7 @@ pub async fn create_kb(
             body.metadata,
             body.language,
             body.indexes,
+            body.acl,
         )
         .await?;
     Ok((StatusCode::CREATED, Json(kb.into())))
@@ -121,6 +128,7 @@ pub async fn update_kb(
             body.public,
             body.metadata,
             body.indexes,
+            body.acl,
         )
         .await?;
     Ok(Json(kb.into()))

@@ -22,6 +22,7 @@ pub struct SearchAllKbsTool {
     search_service: SearchService,
     knowledge_service: KnowledgeService,
     params: SearchParams,
+    login: String,
 }
 
 impl SearchAllKbsTool {
@@ -29,11 +30,13 @@ impl SearchAllKbsTool {
         search_service: SearchService,
         knowledge_service: KnowledgeService,
         params: SearchParams,
+        login: String,
     ) -> Self {
         Self {
             search_service,
             knowledge_service,
             params,
+            login,
         }
     }
 }
@@ -90,7 +93,13 @@ impl LLMTool for SearchAllKbsTool {
 
         let chunks = self
             .search_service
-            .search_all(args.queries, &kbs, &SearchFilter::default(), &self.params)
+            .search_all(
+                args.queries,
+                &kbs,
+                &SearchFilter::default(),
+                &self.params,
+                &self.login,
+            )
             .await
             .map_err(|e| e.to_string())?;
 
@@ -112,6 +121,7 @@ pub struct SearchInKbTool {
     search_service: SearchService,
     knowledge_service: KnowledgeService,
     params: SearchParams,
+    login: String,
 }
 
 impl SearchInKbTool {
@@ -119,11 +129,13 @@ impl SearchInKbTool {
         search_service: SearchService,
         knowledge_service: KnowledgeService,
         params: SearchParams,
+        login: String,
     ) -> Self {
         Self {
             search_service,
             knowledge_service,
             params,
+            login,
         }
     }
 }
@@ -185,7 +197,7 @@ impl LLMTool for SearchInKbTool {
 
         let chunks = self
             .search_service
-            .search_in_kb(args.queries, &kb, &filters, &self.params)
+            .search_in_kb(args.queries, &kb, &filters, &self.params, &self.login)
             .await
             .map_err(|e| e.to_string())?;
 
@@ -347,11 +359,15 @@ fn project_search_output(output: &Value) -> Value {
 
 pub struct ExtractDocumentTool {
     knowledge_service: KnowledgeService,
+    login: String,
 }
 
 impl ExtractDocumentTool {
-    pub fn new(knowledge_service: KnowledgeService) -> Self {
-        Self { knowledge_service }
+    pub fn new(knowledge_service: KnowledgeService, login: String) -> Self {
+        Self {
+            knowledge_service,
+            login,
+        }
     }
 }
 
@@ -395,9 +411,11 @@ impl LLMTool for ExtractDocumentTool {
     async fn execute(&mut self, arguments: &str) -> Result<ToolExecution, String> {
         let args = parse_extract_args(arguments)?;
 
+        // The repository enforces the KB/document ACL for this login and
+        // returns `None` (indistinguishable from absent) when access is denied.
         let (doc, doc_data) = self
             .knowledge_service
-            .get_document_with_data(&DocumentId(args.document_id.clone()))
+            .get_document_with_data(&DocumentId(args.document_id.clone()), Some(&self.login))
             .await
             .map_err(|e| e.to_string())?
             .ok_or_else(|| format!("Document not found: {}", args.document_id))?;
@@ -420,6 +438,7 @@ impl LLMTool for ExtractDocumentTool {
                 "document_id": doc.id.0,
                 "title": doc.title,
                 "url": doc.url,
+                "metadata": doc.metadata,
                 "content": extracted.content,
                 "offset": extracted.offset,
                 "size": extracted.size,
@@ -609,6 +628,7 @@ mod tests {
             metadata: serde_json::json!({}),
             language: None,
             indexes: KbIndexes::default(),
+            acl: false,
             created_at: chrono::NaiveDateTime::MIN,
             updated_at: chrono::NaiveDateTime::MIN,
         }

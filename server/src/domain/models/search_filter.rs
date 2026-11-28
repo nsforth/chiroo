@@ -24,6 +24,7 @@ pub struct SearchFilterCondition {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SearchFilter {
     conditions: Vec<SearchFilterCondition>,
+    acl: Option<String>,
 }
 
 impl SearchFilter {
@@ -72,11 +73,26 @@ impl SearchFilter {
             }
         }
 
-        Ok(Self { conditions })
+        Ok(Self {
+            conditions,
+            acl: None,
+        })
+    }
+
+    /// Attach the requesting user's login so the Qdrant filter restricts
+    /// results to chunks the user may read. The ACL is server-injected; it
+    /// cannot come from client-supplied JSON.
+    pub fn with_acl(mut self, login: String) -> Self {
+        self.acl = Some(login);
+        self
+    }
+
+    pub fn acl(&self) -> Option<&str> {
+        self.acl.as_deref()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.conditions.is_empty()
+        self.conditions.is_empty() && self.acl.is_none()
     }
 
     pub fn conditions(&self) -> &[SearchFilterCondition] {
@@ -198,7 +214,10 @@ impl SearchFilter {
                     })
             })
             .collect();
-        Self { conditions }
+        Self {
+            conditions,
+            acl: self.acl.clone(),
+        }
     }
 }
 
@@ -488,5 +507,41 @@ mod tests {
         assert_eq!(topic.op, FilterOp::Eq);
         assert_eq!(count.index_type, Some(IndexType::Integer));
         assert_eq!(count.op, FilterOp::Gte);
+    }
+
+    #[test]
+    fn from_json_value_never_sets_acl() {
+        // A client-supplied "acl" key is only an ordinary filter condition; the
+        // server-injected ACL login (`SearchFilter.acl`) is never read from
+        // client JSON, even though an admin may declare `acl` as an index.
+        let filter = SearchFilter::from_json_value(&json!({ "acl": "oidc/x" })).expect("parse");
+        assert!(
+            filter.acl().is_none(),
+            "acl must never come from client JSON"
+        );
+    }
+
+    #[test]
+    fn with_acl_makes_filter_non_empty() {
+        let empty = SearchFilter::default();
+        assert!(empty.is_empty());
+        let with_acl = empty.with_acl("oidc/alice".to_string());
+        assert!(!with_acl.is_empty(), "acl-only filter must be non-empty");
+        assert_eq!(with_acl.acl(), Some("oidc/alice"));
+        assert!(with_acl.conditions().is_empty());
+    }
+
+    #[test]
+    fn scope_preserves_acl() {
+        let filter = SearchFilter::from_json_value(&json!({ "topic": "rust" })).expect("parse");
+        let kb = indexes(&json!({ "topic": { "type": "keyword" } }));
+        let scoped = filter.clone().with_acl("oidc/alice".to_string()).scope(&kb);
+        assert_eq!(
+            scoped.acl(),
+            Some("oidc/alice"),
+            "scope must preserve the acl"
+        );
+        assert!(!scoped.is_empty());
+        assert_eq!(scoped.conditions().len(), 1);
     }
 }

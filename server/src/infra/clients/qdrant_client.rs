@@ -8,7 +8,7 @@ use qdrant_client::qdrant::{
     point_id::PointIdOptions, vectors::VectorsOptions, Condition, CreateCollectionBuilder,
     CreateFieldIndexCollectionBuilder, DatetimeRange, DeleteFieldIndexCollectionBuilder,
     DeletePointsBuilder, Distance, DocumentBuilder, FieldCondition, FieldType, Filter, Fusion,
-    Match, NamedVectors, PayloadSchemaType, PointId, PointStruct, PointsIdsList,
+    IsEmptyCondition, Match, NamedVectors, PayloadSchemaType, PointId, PointStruct, PointsIdsList,
     PrefetchQueryBuilder, QueryPointsBuilder, Range, ScoredPoint, ScrollPointsBuilder,
     SetPayloadPointsBuilder, SparseVectorConfig, SparseVectorParamsBuilder, Timestamp,
     UpsertPointsBuilder, Vector, VectorParamsBuilder, Vectors, VectorsOutput,
@@ -116,6 +116,7 @@ impl QdrantClient {
         &self,
         kb_id: &KnowledgeBaseId,
         indexes: &KbIndexes,
+        acl: bool,
     ) -> Result<(), AppError> {
         let name = self.collection_name(kb_id);
 
@@ -126,7 +127,7 @@ impl QdrantClient {
         })?;
         let payload_schema = info.result.map(|c| c.payload_schema).unwrap_or_default();
 
-        let desired: HashMap<String, FieldType> = indexes
+        let mut desired: HashMap<String, FieldType> = indexes
             .entries()
             .iter()
             .map(|entry| {
@@ -136,6 +137,10 @@ impl QdrantClient {
                 )
             })
             .collect();
+
+        if acl {
+            desired.insert("metadata.acl".to_string(), FieldType::Keyword);
+        }
 
         for (key, field_type) in &desired {
             let needs_recreate = payload_schema
@@ -538,13 +543,48 @@ fn index_schema_type(field_type: FieldType) -> PayloadSchemaType {
 }
 
 fn build_search_filter(filter: &SearchFilter) -> Filter {
-    let must = filter
+    let mut must: Vec<Condition> = filter
         .conditions()
         .iter()
         .map(condition_to_qdrant)
         .collect();
+    if let Some(login) = filter.acl() {
+        must.push(acl_condition(login));
+    }
     Filter {
         must,
+        ..Default::default()
+    }
+}
+
+/// Allow only chunks whose `metadata.acl` contains the login, or that are
+/// public (no `acl`). Qdrant keyword match on an array field matches if ANY
+/// element equals; `is_empty` matches the `acl` key when it is absent or
+/// `null` (public) — an empty array is rejected at write time, so it never
+/// occurs.
+fn acl_condition(login: &str) -> Condition {
+    let acl_match = Condition {
+        condition_one_of: Some(ConditionOneOf::Field(FieldCondition {
+            key: "metadata.acl".into(),
+            r#match: Some(Match {
+                match_value: Some(MatchValue::Keyword(login.to_string())),
+                ..Default::default()
+            }),
+            ..Default::default()
+        })),
+        ..Default::default()
+    };
+    let acl_is_empty = Condition {
+        condition_one_of: Some(ConditionOneOf::IsEmpty(IsEmptyCondition {
+            key: "metadata.acl".into(),
+        })),
+        ..Default::default()
+    };
+    Condition {
+        condition_one_of: Some(ConditionOneOf::Filter(Filter {
+            should: vec![acl_match, acl_is_empty],
+            ..Default::default()
+        })),
         ..Default::default()
     }
 }
@@ -848,7 +888,8 @@ mod tests {
     use qdrant_client::qdrant::condition::ConditionOneOf;
     use qdrant_client::qdrant::r#match::MatchValue;
     use qdrant_client::qdrant::{
-        DatetimeRange, FieldCondition, FieldType, Match, PayloadSchemaType, Range, Timestamp,
+        DatetimeRange, FieldCondition, FieldType, IsEmptyCondition, Match, PayloadSchemaType,
+        Range, Timestamp,
     };
     use serde_json::Value;
     use uuid::Uuid;
@@ -860,12 +901,15 @@ mod tests {
     use crate::domain::models::knowledge_base::KnowledgeBaseId;
     use crate::domain::models::search_filter::SearchFilter;
 
-    const QDRANT_URL: &str = "http://127.0.0.1:6334";
     const VECTOR_SIZE: u64 = 4;
+
+    fn test_qdrant_url() -> String {
+        std::env::var("TEST_QDRANT_URL").unwrap_or_else(|_| "http://127.0.0.1:6334".to_string())
+    }
 
     fn make_client(test_id: &str) -> QdrantClient {
         let prefix = format!("test_{test_id}");
-        QdrantClient::new(QDRANT_URL, None, prefix, Duration::from_secs(30))
+        QdrantClient::new(&test_qdrant_url(), None, prefix, Duration::from_secs(30))
             .expect("failed to create QdrantClient")
     }
 
@@ -1365,6 +1409,69 @@ mod tests {
         assert_eq!(updated_at.r#match, None);
     }
 
+    #[test]
+    fn build_search_filter_with_acl_only_has_acl_condition() {
+        let filter = SearchFilter::default().with_acl("oidc/alice".to_string());
+        let qfilter = super::build_search_filter(&filter);
+
+        assert_eq!(qfilter.must.len(), 1);
+        let nested = match &qfilter.must[0].condition_one_of {
+            Some(ConditionOneOf::Filter(inner)) => inner.clone(),
+            other => panic!("expected a nested filter, got {other:?}"),
+        };
+        assert!(nested.must.is_empty());
+        assert_eq!(nested.should.len(), 2);
+
+        // First should: metadata.acl keyword match on the login.
+        let acl_match = match &nested.should[0].condition_one_of {
+            Some(ConditionOneOf::Field(fc)) => fc,
+            other => panic!("expected a field condition, got {other:?}"),
+        };
+        assert_eq!(acl_match.key, "metadata.acl");
+        assert_eq!(
+            acl_match.r#match,
+            Some(Match {
+                match_value: Some(MatchValue::Keyword("oidc/alice".to_string())),
+            })
+        );
+
+        // Second should: metadata.acl is empty/absent (public chunks).
+        let acl_is_empty = match &nested.should[1].condition_one_of {
+            Some(ConditionOneOf::IsEmpty(is_empty)) => is_empty,
+            other => panic!("expected an is-empty condition, got {other:?}"),
+        };
+        assert_eq!(
+            acl_is_empty,
+            &IsEmptyCondition {
+                key: "metadata.acl".to_string()
+            }
+        );
+    }
+
+    #[test]
+    fn build_search_filter_with_acl_and_conditions_uses_and() {
+        let indexes = KbIndexes::parse(&serde_json::json!({
+            "reporter": { "type": "keyword" },
+        }))
+        .expect("valid indexes");
+        let filter = SearchFilter::from_json_value(&serde_json::json!({ "reporter": "alice" }))
+            .expect("valid filter")
+            .scope(&indexes)
+            .with_acl("oidc/alice".to_string());
+
+        let qfilter = super::build_search_filter(&filter);
+        assert_eq!(qfilter.must.len(), 2);
+
+        let kinds: Vec<_> = qfilter
+            .must
+            .iter()
+            .map(|c| matches!(&c.condition_one_of, Some(ConditionOneOf::Field(_))))
+            .collect();
+        // One field condition (reporter) plus one nested filter condition (acl).
+        assert!(kinds.iter().any(|&is_field| is_field));
+        assert!(kinds.iter().any(|&is_field| !is_field));
+    }
+
     async fn payload_schema(
         client: &QdrantClient,
         kb_id: &KnowledgeBaseId,
@@ -1405,7 +1512,7 @@ mod tests {
         }))
         .expect("valid indexes");
         client
-            .sync_field_indexes(&kb_id, &indexes)
+            .sync_field_indexes(&kb_id, &indexes, false)
             .await
             .expect("initial sync");
 
@@ -1426,7 +1533,7 @@ mod tests {
         }))
         .expect("valid indexes");
         client
-            .sync_field_indexes(&kb_id, &changed)
+            .sync_field_indexes(&kb_id, &changed, false)
             .await
             .expect("second sync");
 
@@ -1441,6 +1548,54 @@ mod tests {
         );
         assert!(!schema.contains_key("metadata.updated_at"));
         assert_eq!(schema.get("document_id"), Some(&PayloadSchemaType::Keyword));
+
+        client
+            .delete_collection(&kb_id)
+            .await
+            .expect("delete collection");
+    }
+
+    #[tokio::test]
+    #[ignore = "requires Qdrant"]
+    async fn sync_field_indexes_creates_and_removes_acl_index() {
+        let kb_id = make_kb_id();
+        let client = make_client("sync_acl_index");
+
+        client
+            .create_collection(&kb_id, VECTOR_SIZE)
+            .await
+            .expect("create collection");
+
+        let no_indexes = KbIndexes::default();
+        client
+            .sync_field_indexes(&kb_id, &no_indexes, false)
+            .await
+            .expect("sync without acl");
+        let schema = payload_schema(&client, &kb_id).await;
+        assert!(
+            !schema.contains_key("metadata.acl"),
+            "acl index must not exist while the flag is off"
+        );
+
+        client
+            .sync_field_indexes(&kb_id, &no_indexes, true)
+            .await
+            .expect("sync with acl");
+        let schema = payload_schema(&client, &kb_id).await;
+        assert_eq!(
+            schema.get("metadata.acl"),
+            Some(&PayloadSchemaType::Keyword)
+        );
+
+        client
+            .sync_field_indexes(&kb_id, &no_indexes, false)
+            .await
+            .expect("sync back without acl");
+        let schema = payload_schema(&client, &kb_id).await;
+        assert!(
+            !schema.contains_key("metadata.acl"),
+            "acl index must be removed"
+        );
 
         client
             .delete_collection(&kb_id)

@@ -8,6 +8,7 @@ use crate::domain::models::messages::{Message, MessageId};
 use crate::domain::models::sampling::SamplingParams;
 use crate::domain::models::search_params::SearchParams;
 use crate::domain::models::tool::LLMTool;
+use crate::domain::models::user::User;
 use crate::infra::clients::llm_client::RunRoundParams;
 use crate::services::knowledge_service::KnowledgeService;
 use crate::services::search_service::SearchService;
@@ -124,10 +125,11 @@ pub fn create_tools(
     search_service: &SearchService,
     knowledge_service: &KnowledgeService,
     params: SearchParams,
+    user: &User,
 ) -> Vec<Box<dyn LLMTool>> {
     names
         .iter()
-        .filter_map(|name| create_tool(name, search_service, knowledge_service, params))
+        .filter_map(|name| create_tool(name, search_service, knowledge_service, params, user))
         .collect()
 }
 
@@ -149,11 +151,12 @@ pub fn create_tool_projectors(
     search_service: &SearchService,
     knowledge_service: &KnowledgeService,
     params: SearchParams,
+    user: &User,
 ) -> HashMap<String, Box<dyn LLMTool>> {
     TOOL_PROJECTOR_NAMES
         .iter()
         .filter_map(|name| {
-            create_tool(name, search_service, knowledge_service, params)
+            create_tool(name, search_service, knowledge_service, params, user)
                 .map(|tool| (name.to_string(), tool))
         })
         .collect()
@@ -166,20 +169,25 @@ fn create_tool(
     search_service: &SearchService,
     knowledge_service: &KnowledgeService,
     params: SearchParams,
+    user: &User,
 ) -> Option<Box<dyn LLMTool>> {
+    let login = user.login();
     match name {
         "search_in_all_kbs" => Some(Box::new(SearchAllKbsTool::new(
             search_service.clone(),
             knowledge_service.clone(),
             params,
+            login,
         ))),
         "search_in_kb" => Some(Box::new(SearchInKbTool::new(
             search_service.clone(),
             knowledge_service.clone(),
             params,
+            login,
         ))),
         "extract_document" => Some(Box::new(ExtractDocumentTool::new(
             knowledge_service.clone(),
+            login,
         ))),
         _ => None,
     }
@@ -195,6 +203,7 @@ mod tests {
     use crate::domain::models::sampling::preset_by_name;
 
     use crate::config::{EmbeddingConfig, RerankConfig};
+    use crate::domain::models::user::UserId;
     use crate::infra::clients::embedding_client::EmbeddingClient;
     use crate::infra::clients::qdrant_client::QdrantClient;
     use crate::infra::clients::rerank_client::RerankClient;
@@ -491,10 +500,25 @@ mod tests {
         assert_eq!(simple.icon, "sparkles");
     }
 
+    fn make_user() -> User {
+        User {
+            id: UserId(uuid::Uuid::new_v4()),
+            sso_id: "sso".into(),
+            sso_provider: "oidc".into(),
+            name: None,
+            username: "test".into(),
+            email: None,
+            avatar_url: None,
+            admin: false,
+            created_at: chrono::NaiveDateTime::MIN,
+        }
+    }
+
     #[test]
     fn create_tools_returns_correct_instances() {
         let search = make_search_service();
         let knowledge = make_knowledge_service();
+        let user = make_user();
         let tools = create_tools(
             &[
                 "search_in_all_kbs".into(),
@@ -504,6 +528,7 @@ mod tests {
             &search,
             &knowledge,
             test_search_params(),
+            &user,
         );
         assert_eq!(tools.len(), 3);
     }
@@ -512,11 +537,13 @@ mod tests {
     fn create_tools_skips_unknown() {
         let search = make_search_service();
         let knowledge = make_knowledge_service();
+        let user = make_user();
         let tools = create_tools(
             &["search_in_kb".into(), "nonexistent".into()],
             &search,
             &knowledge,
             test_search_params(),
+            &user,
         );
         assert_eq!(tools.len(), 1);
     }
@@ -525,7 +552,8 @@ mod tests {
     fn create_tools_empty() {
         let search = make_search_service();
         let knowledge = make_knowledge_service();
-        let tools = create_tools(&[], &search, &knowledge, test_search_params());
+        let user = make_user();
+        let tools = create_tools(&[], &search, &knowledge, test_search_params(), &user);
         assert!(tools.is_empty());
     }
 

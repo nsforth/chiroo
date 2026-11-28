@@ -43,6 +43,9 @@ pub(crate) enum KbCommand {
         /// Language for BM25 stemming and stopwords, e.g. "russian"
         #[arg(long)]
         language: Option<String>,
+        /// Enable document ACLs (only chunks/documents the user is listed in `metadata.acl` are visible)
+        #[arg(long)]
+        acl: bool,
     },
     /// Update a knowledge base; only given fields change
     Update {
@@ -60,6 +63,9 @@ pub(crate) enum KbCommand {
         /// JSON metadata indexes, e.g. '{"reporter":{"type":"keyword"}}'; use '{}' to remove all indexes
         #[arg(long)]
         indexes: Option<String>,
+        /// Set the ACL flag; --acl or --acl=false
+        #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true")]
+        acl: Option<bool>,
     },
     /// Delete a knowledge base
     Delete { id: String },
@@ -95,6 +101,7 @@ pub(crate) async fn run(api: &Api, command: KbCommand) -> Result<()> {
             metadata,
             indexes,
             language,
+            acl,
         } => {
             cmd_kb_create(
                 api,
@@ -104,6 +111,7 @@ pub(crate) async fn run(api: &Api, command: KbCommand) -> Result<()> {
                 &metadata,
                 &indexes,
                 &language,
+                acl,
             )
             .await
         },
@@ -114,7 +122,20 @@ pub(crate) async fn run(api: &Api, command: KbCommand) -> Result<()> {
             public,
             metadata,
             indexes,
-        } => cmd_kb_update(api, &id, &name, &description, &public, &metadata, &indexes).await,
+            acl,
+        } => {
+            cmd_kb_update(
+                api,
+                &id,
+                &name,
+                &description,
+                &public,
+                &metadata,
+                &indexes,
+                acl,
+            )
+            .await
+        },
         KbCommand::Delete { id } => cmd_kb_delete(api, &id).await,
         KbCommand::Reindex {
             id,
@@ -198,6 +219,7 @@ async fn cmd_kb_create(
     metadata: &Option<String>,
     indexes: &Option<String>,
     language: &Option<String>,
+    acl: bool,
 ) -> Result<()> {
     let request = KbRequest {
         name: name.to_string(),
@@ -206,6 +228,7 @@ async fn cmd_kb_create(
         metadata: parse_metadata(metadata)?,
         indexes: parse_indexes(indexes)?,
         language: language.clone(),
+        acl,
     };
     let kb: Kb = api
         .send_json(
@@ -226,6 +249,7 @@ async fn cmd_kb_update(
     public: &Option<bool>,
     metadata: &Option<String>,
     indexes: &Option<String>,
+    acl: Option<bool>,
 ) -> Result<()> {
     let existing: Kb = api
         .get_json(&format!("/internal/api/knowledge-bases/{id}"), &[])
@@ -243,6 +267,7 @@ async fn cmd_kb_update(
         },
         indexes: new_indexes.or(existing.indexes),
         language: None,
+        acl: acl.unwrap_or(existing.acl),
     };
     let kb: Kb = api
         .send_json(
