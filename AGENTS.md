@@ -208,20 +208,7 @@ strict-object schema — extra fields break validation.**
 - Set `providerExecuted: true` on all server-side tool chunks.
 - Frontend tool rendering: `MessageContent.vue`, switch by `getToolName(part)`.
 - Each tool component expects a specific output shape — mismatch causes
-  `TypeError` during render, potentially freezing the UI.
-
-### Chart tool output shape (vue-chrts LineChart)
-
-```json
-{
-  "title": "string?",
-  "data": [{ "xKey": "...", "seriesKey": 42 }],
-  "xKey": "string",
-  "series": [{ "key": "seriesKey", "name": "Series", "color": "#3b82f6" }],
-  "xLabel": "string?",
-  "yLabel": "string?"
-}
-```
+   `TypeError` during render, potentially freezing the UI.
 
 ## Frontend flow
 

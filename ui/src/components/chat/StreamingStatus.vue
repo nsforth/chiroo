@@ -33,8 +33,6 @@ const text = computed(() => {
       return t('chat.readDocument', { title: status.title })
     case 'running-tool':
       return t('toolStatus.runningTool', { tool: status.tool })
-    case 'generating-chart':
-      return t('toolStatus.generatingChart')
     default:
       return ''
   }

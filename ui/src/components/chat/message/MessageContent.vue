@@ -4,7 +4,6 @@ import { isReasoningUIPart, isTextUIPart, isToolUIPart, getToolName } from 'ai'
 import type { UIMessage } from 'ai'
 import { isPartStreaming, isToolStreaming } from '@nuxt/ui/utils/ai'
 import ChatComark from '../ChatComark.vue'
-import ChatToolChart from '../tool/Chart.vue'
 import ChatToolGeneric from '../tool/Generic.vue'
 import ChatToolSearchKnowledgeBase from '../tool/SearchKnowledgeBase.vue'
 import ChatToolExtractDocument from '../tool/ExtractDocument.vue'
@@ -12,7 +11,6 @@ import ChatMessageSources from './ChatMessageSources.vue'
 import ChatMessageEdit from './MessageEdit.vue'
 import { getMessageSources, getRenderableParts } from '../../../utils/ai'
 import { formatToolInput, formatToolOutput, getSearchQueries, getSearchChunks, getExtractedDocument } from '../../../utils/tool'
-import type { ChartUIToolInvocation } from '../../../tools/chart'
 
 const props = defineProps<{
   message: UIMessage
@@ -64,12 +62,8 @@ const emit = defineEmits<{
     </UChatReasoning>
 
     <template v-else-if="showDetails && isToolUIPart(part)">
-      <ChatToolChart
-        v-if="getToolName(part) === 'chart'"
-        :invocation="{ ...(part as ChartUIToolInvocation) }"
-      />
       <ChatToolSearchKnowledgeBase
-        v-else-if="getToolName(part) === 'search_in_all_kbs' || getToolName(part) === 'search_in_kb' || getToolName(part) === 'search_knowledge_base'"
+        v-if="getToolName(part) === 'search_in_all_kbs' || getToolName(part) === 'search_in_kb' || getToolName(part) === 'search_knowledge_base'"
         :streaming="isToolStreaming(part)"
         :queries="getSearchQueries(part)"
         :chunks="getSearchChunks(part)"

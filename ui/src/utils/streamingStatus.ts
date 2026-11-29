@@ -13,7 +13,6 @@ export type StreamingStatus =
   | { type: 'reading-document' }
   | { type: 'read-document'; title: string }
   | { type: 'running-tool'; tool: string }
-  | { type: 'generating-chart' }
 
 export function isStreamingStatusVisible(status: string): boolean {
   return status === 'submitted' || status === 'streaming'
@@ -75,8 +74,6 @@ function resolveToolStreamingStatus(part: ToolPart): StreamingStatus {
       return { type: 'searching', query: getSearchQueries(part).join(', ') }
     case 'extract_document':
       return { type: 'reading-document' }
-    case 'chart':
-      return { type: 'generating-chart' }
     default:
       return { type: 'running-tool', tool: getToolName(part) }
   }

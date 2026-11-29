@@ -15,7 +15,6 @@ chiroo/
 │       ├── locales/      # i18n translations (en, ru)
 │       ├── pages/        # Vue Router pages
 │       ├── plugins/      # Nuxt-style plugins
-│       ├── tools/        # AI SDK tool implementations (chart)
 │       ├── types/        # TypeScript types
 │       └── utils/        # Shared helpers
 └── server/          # Backend (Rust + Axum)
