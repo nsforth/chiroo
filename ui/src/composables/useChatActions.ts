@@ -22,7 +22,8 @@ export function useChatActions() {
     props: {
       title: t('modal.deleteTitle'),
       description: t('modal.deleteDesc'),
-      color: 'error'
+      color: 'error',
+      confirmLabel: t('buttons.delete')
     }
   })
 

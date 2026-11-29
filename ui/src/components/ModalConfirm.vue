@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 
-defineProps<{
+const props = defineProps<{
   title: string
   description: string
   color?: 'error' | 'warning' | 'info' | 'success'
+  confirmLabel: string
 }>()
 
 const emit = defineEmits<{ close: [boolean] }>()
@@ -24,7 +25,7 @@ const { t } = useI18n()
     <template #footer>
       <UButton
         :color="color"
-        :label="t('buttons.delete')"
+        :label="props.confirmLabel"
         @click="emit('close', true)"
       />
       <UButton

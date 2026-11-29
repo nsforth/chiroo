@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch, onMounted } from 'vue'
+import { ref, computed, watch, onMounted, defineAsyncComponent } from 'vue'
 import { apiFetch, loginAndRedirect } from '../../api'
 import { Chat } from '@ai-sdk/vue'
 import { DefaultChatTransport } from 'ai'
@@ -10,7 +10,7 @@ import { useChatDraft } from '../../composables/useChatDraft'
 import { useCsrf } from '../../composables/useCsrf'
 import { useNotifications } from '../../composables/useNotifications'
 import { useUserSession } from '../../composables/useUserSession'
-import { useRoute } from 'vue-router'
+import { useRoute, onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
 import ChatMessageContent from '../../components/chat/message/MessageContent.vue'
 import ChatMessageActions from '../../components/chat/message/MessageActions.vue'
 import ChatVisibility from '../../components/chat/ChatVisibility.vue'
@@ -22,6 +22,8 @@ import { chatDetailSchema, getMessageMetadata } from '../../types/chats'
 import { z } from 'zod'
 import { buildSendMessageBody } from '../../utils/chatTransport'
 import { isStreamingStatusVisible } from '../../utils/streamingStatus'
+
+const ModalConfirm = defineAsyncComponent(() => import('../../components/ModalConfirm.vue'))
 
 const route = useRoute<'/chat/[id]'>()
 const toast = useToast()
@@ -82,8 +84,8 @@ const chat = new Chat({
       fetchChats().catch(() => {})
     }
   },
-  onFinish: () => {
-    if (!data?.id) return
+  onFinish: ({ isAbort }) => {
+    if (isAbort || !data?.id) return
     notifyChatFinished({ chatId: data.id, title: title.value })
   },
   onError(error) {
@@ -130,6 +132,26 @@ function handleSubmit(e: Event) {
 }
 
 const statusVisible = computed(() => isStreamingStatusVisible(chat.status))
+
+const overlay = useOverlay()
+const leaveModal = overlay.create(ModalConfirm, {
+  props: {
+    title: t('modal.leaveTitle'),
+    description: t('modal.leaveDesc'),
+    color: 'warning',
+    confirmLabel: t('buttons.leave')
+  }
+})
+
+async function handleLeave(): Promise<boolean | void> {
+  if (!isStreamingStatusVisible(chat.status)) return
+  const confirmed = await leaveModal.open().result
+  if (confirmed) chat.stop()
+  return confirmed
+}
+
+onBeforeRouteLeave(() => handleLeave())
+onBeforeRouteUpdate(() => handleLeave())
 
 const editingMessageId = ref<string | null>(null)
 
