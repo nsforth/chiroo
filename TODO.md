@@ -4,11 +4,14 @@
 
 ### Logout / session invalidation
 
-No logout endpoint exists. `clearSession()` in `useUserSession.ts` only nulls a local reactive ref.
+No logout endpoint exists. The frontend logout button was removed (it was purely cosmetic —
+`clearSession()` only nulled a local reactive ref; the `access_token` cookie and the DB session
+stayed alive, so a page reload restored the session).
 
 Needs:
 - Backend `POST /api/auth/logout` — delete session from DB, clear cookies
 - Keycloak RP-Initiated Logout to end the session on the provider side
+- Frontend: restore the logout button once the endpoint exists
 
 ### Multi-provider SSO: global `UNIQUE users.username`
 

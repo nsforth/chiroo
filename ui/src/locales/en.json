@@ -107,8 +107,7 @@
     "appearance": "Appearance",
     "light": "Light",
     "dark": "Dark",
-    "adminPanel": "Admin panel",
-    "logout": "Log out"
+    "adminPanel": "Admin panel"
   },
   "admin": {
     "title": "Admin panel",

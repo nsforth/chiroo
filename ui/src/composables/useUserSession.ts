@@ -7,10 +7,6 @@ export const useUserSession = createSharedComposable(() => {
   const session = ref<UserSession | null>(null)
   const loading = ref(false)
 
-  const clearSession = async () => {
-    session.value = null
-  }
-
   const fetchSession = async () => {
     loading.value = true
     const data: unknown = await apiFetch('/api/session').catch(() => null)
@@ -25,6 +21,5 @@ export const useUserSession = createSharedComposable(() => {
     session,
     loading,
     fetchSession,
-    clearSession,
   }
 })

@@ -13,7 +13,7 @@ defineProps<{
 
 const router = useRouter()
 const colorMode = useColorMode()
-const { user, clearSession } = useUserSession()
+const { user } = useUserSession()
 const { t, locale } = useI18n()
 
 const isAdmin = computed(() => user.value?.admin ?? false)
@@ -71,15 +71,7 @@ const items = computed<DropdownMenuItem[][]>(() => ([[{
     onSelect() {
       router.push('/admin')
     }
-  }] : []),
-  {
-    label: t('userMenu.logout'),
-    icon: 'i-lucide-log-out',
-    onSelect() {
-      clearSession()
-      router.push('/')
-    }
-  }
+  }] : [])
 ]]))
 </script>
 
