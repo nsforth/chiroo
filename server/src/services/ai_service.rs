@@ -7,7 +7,7 @@ use futures::StreamExt;
 use secrecy::ExposeSecret;
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
-use tracing::{debug, info, instrument};
+use tracing::{debug, info, instrument, warn, Instrument, Span};
 
 use crate::config::OpenAiConfig;
 use crate::domain::models::auth_user::AuthUser;
@@ -111,7 +111,7 @@ impl AiService {
     > {
         let user = self.user_service.get_user(auth_user.user_id).await?;
 
-        let result = match request {
+        let started = match request {
             StreamRequest::Submit {
                 user_message,
                 model,
@@ -156,11 +156,11 @@ impl AiService {
                 Ok(self.stream_continue(chat_id, scenario, user))
             },
         };
-        match &result {
-            Ok(_) => info!(status = result.status()),
-            Err(e) => info!(error = e.to_string(), status = result.status()),
+        match &started {
+            Ok((scenario_id, _, _, _)) => info!(scenario_id = %scenario_id.0, status = "started"),
+            Err(e) => warn!(error = e.to_string(), status = started.status()),
         }
-        result
+        started
     }
 
     async fn rerun_scenario(
@@ -220,11 +220,12 @@ impl AiService {
         result
     }
 
-    #[instrument(skip(self, scenario), fields(
+    #[instrument(skip(self, scenario, user), fields(
         scenario_id = %scenario.id.0,
         name = %scenario.name,
         status = %scenario.status.as_str(),
-        rounds = scenario.rounds.len()
+        rounds = scenario.rounds.len(),
+        user_id = %user.id.0
     ))]
     pub fn stream_continue(
         &self,
@@ -292,7 +293,7 @@ impl AiService {
 
         while let Some(event) = stream.next().await {
             if let MessageStreamEvent::Error { error_text } = event {
-                info!(scenario_id = %scenario_id.0, error = error_text, status = "failed");
+                warn!(scenario_id = %scenario_id.0, error = error_text, status = "failed");
                 return Err(AppError::InternalServerError);
             }
         }
@@ -308,7 +309,7 @@ impl AiService {
         };
         match &result {
             Ok(scenario) => info!(scenario_id = %scenario.id.0, status = result.status()),
-            Err(e) => info!(error = e.to_string(), status = result.status()),
+            Err(e) => warn!(error = e.to_string(), status = result.status()),
         }
         result
     }
@@ -342,35 +343,42 @@ impl AiService {
 
         let (tx, rx) = mpsc::channel(64);
         let error_tx = tx.clone();
+        // The spawned task runs in a new task and would lose the caller's span context;
+        // propagate it so all service calls inside the pipeline keep chat/scenario fields.
+        let span = Span::current();
 
-        tokio::spawn(async move {
-            if let Err(e) = run_scenario(
-                llm_client,
-                prompt_renderer,
-                scenario_service,
-                search_service,
-                knowledge_service,
-                search_params,
-                assistant_name,
-                chat_id,
-                &model,
-                scenario,
-                assistant_message_id,
-                user,
-                is_new,
-                provided_history,
-                client_system,
-                tx,
-            )
-            .await
-            {
-                let _ = error_tx
-                    .send(MessageStreamEvent::Error {
-                        error_text: e.to_string(),
-                    })
-                    .await;
+        tokio::spawn(
+            async move {
+                if let Err(e) = run_scenario(
+                    llm_client,
+                    prompt_renderer,
+                    scenario_service,
+                    search_service,
+                    knowledge_service,
+                    search_params,
+                    assistant_name,
+                    chat_id,
+                    &model,
+                    scenario,
+                    assistant_message_id,
+                    user,
+                    is_new,
+                    provided_history,
+                    client_system,
+                    tx,
+                )
+                .await
+                {
+                    warn!(chat_id = ?chat_id, error = e.to_string(), status = "failed");
+                    let _ = error_tx
+                        .send(MessageStreamEvent::Error {
+                            error_text: e.to_string(),
+                        })
+                        .await;
+                }
             }
-        });
+            .instrument(span),
+        );
 
         (
             scenario_id,
@@ -399,6 +407,8 @@ async fn run_scenario(
     client_system: Option<String>,
     tx: mpsc::Sender<MessageStreamEvent>,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let start = Utc::now();
+    let mut tool_errors = 0usize;
     let definition = scenario_by_name(model).unwrap_or_else(simple);
     let user_name = user.name.clone().unwrap_or_else(|| user.username.clone());
 
@@ -426,7 +436,7 @@ async fn run_scenario(
         .render_global_system(&ctx)
         .map_err(|e| format!("Failed to render global system prompt: {e}"))?;
 
-    debug!(global_prompt, "rendered global prompt");
+    debug!(prompt = %global_prompt, status = "prompt_rendered");
 
     // Finalize scenario identity.
     scenario.name = definition.name.to_string();
@@ -524,6 +534,9 @@ async fn run_scenario(
             if let MessageStreamEvent::SourceUrl(source) = &event {
                 round_sources.push(source.clone());
             }
+            if matches!(&event, MessageStreamEvent::ToolError { .. }) {
+                tool_errors += 1;
+            }
             if let MessageStreamEvent::LlmCallFinish {
                 finish_reason,
                 ref message,
@@ -544,6 +557,11 @@ async fn run_scenario(
 
         let Some(mut msg) = round_message else {
             scenario.status = ScenarioStatus::Failed;
+            warn!(
+                scenario_id = %scenario.id.0,
+                round_index,
+                status = "failed"
+            );
             let _ = scenario_service.update_scenario(&scenario).await;
             return Ok(());
         };
@@ -585,11 +603,17 @@ async fn run_scenario(
 
     scenario.status = ScenarioStatus::Completed;
     if let Err(e) = scenario_service.update_scenario(&scenario).await {
-        tracing::error!(
-            chat_id = ?chat_id,
-            error = %e,
-            status = "update_scenario_failed"
-        );
+        warn!(chat_id = ?chat_id, error = %e, status = "update_scenario_failed");
+    }
+
+    // Summary of the run: a scenario that finished with tool failures is a degraded
+    // run and is marked as such (the LLM answered with partial capabilities).
+    let duration = Utc::now() - start;
+    let rounds = scenario.rounds.len().saturating_sub(1);
+    if tool_errors > 0 {
+        warn!(rounds, tool_errors, duration = %duration, status = "completed_with_errors");
+    } else {
+        info!(rounds, tool_errors, duration = %duration, status = "completed");
     }
 
     Ok(())

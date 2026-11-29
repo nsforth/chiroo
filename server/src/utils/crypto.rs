@@ -17,7 +17,7 @@ pub fn encrypt(plaintext: &[u8], key: &SecretBox<[u8; KEY_LEN]>) -> Result<Vec<u
     let nonce = ChaCha20Poly1305::generate_nonce(&mut OsRng);
     let ciphertext = cipher
         .encrypt(&nonce, plaintext)
-        .map_err(|_| InfraError::InternalServerError)?;
+        .map_err(|e| InfraError::InternalServerError(e.to_string()))?;
     let mut result = vec![0; NONCE_LEN + ciphertext.len()];
     result[..NONCE_LEN].copy_from_slice(&nonce);
     result[NONCE_LEN..].copy_from_slice(&ciphertext);
@@ -26,7 +26,10 @@ pub fn encrypt(plaintext: &[u8], key: &SecretBox<[u8; KEY_LEN]>) -> Result<Vec<u
 
 pub fn decrypt(payload: &[u8], key: &SecretBox<[u8; KEY_LEN]>) -> Result<Vec<u8>, InfraError> {
     if payload.len() < NONCE_LEN {
-        return Err(InfraError::InternalServerError);
+        return Err(InfraError::InternalServerError(format!(
+            "payload too short: {} bytes",
+            payload.len()
+        )));
     }
     let cipher = ChaCha20Poly1305::new(GenericArray::from_slice(key.expose_secret()));
     let mut nonce_arr = [0u8; NONCE_LEN];
@@ -34,7 +37,7 @@ pub fn decrypt(payload: &[u8], key: &SecretBox<[u8; KEY_LEN]>) -> Result<Vec<u8>
     let nonce = Nonce::from(nonce_arr);
     cipher
         .decrypt(&nonce, &payload[NONCE_LEN..])
-        .map_err(|_| InfraError::InternalServerError)
+        .map_err(|e| InfraError::InternalServerError(e.to_string()))
 }
 
 #[cfg(test)]

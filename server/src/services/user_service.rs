@@ -1,4 +1,4 @@
-use tracing::{info, instrument};
+use tracing::{info, instrument, warn};
 
 use deadpool_diesel::postgres::Pool;
 
@@ -25,7 +25,7 @@ impl UserService {
             .ok_or_else(|| AppError::NotFound("User not found".into()));
         match &result {
             Ok(_) => info!(status = result.status()),
-            Err(e) => info!(error = e.to_string(), status = result.status()),
+            Err(e) => warn!(error = e.to_string(), status = result.status()),
         }
         result
     }
@@ -38,7 +38,7 @@ impl UserService {
             .ok_or_else(|| AppError::NotFound("User not found".into()));
         match &result {
             Ok(_) => info!(status = result.status()),
-            Err(e) => info!(error = e.to_string(), status = result.status()),
+            Err(e) => warn!(error = e.to_string(), status = result.status()),
         }
         result
     }
@@ -71,7 +71,7 @@ impl UserService {
         };
         match &result {
             Ok(user) => info!(user_id = %user.id.0, status = result.status()),
-            Err(e) => info!(error = e.to_string(), status = result.status()),
+            Err(e) => warn!(error = e.to_string(), status = result.status()),
         }
         result
     }
@@ -89,11 +89,11 @@ impl UserService {
         let result: Result<(), AppError> = match deleted {
             Ok(true) => Ok(()),
             Ok(false) => Err(AppError::NotFound("User not found".into())),
-            Err(_) => Err(AppError::InternalServerError),
+            Err(e) => Err(AppError::from(e)),
         };
         match &result {
             Ok(()) => info!(purge_chats = purge_chats, status = result.status()),
-            Err(e) => info!(
+            Err(e) => warn!(
                 purge_chats = purge_chats,
                 error = e.to_string(),
                 status = result.status()
@@ -110,7 +110,7 @@ impl UserService {
             .ok_or_else(|| AppError::NotFound("User not found".into()));
         match &result {
             Ok(_) => info!(admin = admin, status = result.status()),
-            Err(e) => info!(error = e.to_string(), status = result.status()),
+            Err(e) => warn!(error = e.to_string(), status = result.status()),
         }
         result
     }

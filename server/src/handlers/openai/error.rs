@@ -5,6 +5,7 @@ use axum::Json;
 use serde_json::json;
 
 use crate::errors::AppError;
+use crate::infra::errors::InfraError;
 
 /// OpenAI error envelope: {"error": {message, type, param, code}}
 #[derive(Debug)]
@@ -60,6 +61,22 @@ impl OpenAiApiError {
 
 impl From<AppError> for OpenAiApiError {
     fn from(e: AppError) -> Self {
+        // This surface never goes through `AppError::into_response`, so the detail must be
+        // logged here (5xx → error, 4xx → warn); OpenAiApiError keeps only the generic
+        // client-facing message. Never leak internal details (DB, OIDC, ...) to clients.
+        let detail = e.to_string();
+        let internal = !matches!(
+            e,
+            AppError::BadRequest(_)
+                | AppError::NotFound(_)
+                | AppError::Infra(InfraError::NotFound(_))
+                | AppError::Infra(InfraError::Conflict(_))
+        );
+        if internal {
+            tracing::error!(error = detail, status = "openai_api_internal_error");
+        } else {
+            tracing::warn!(error = detail, status = "failed");
+        }
         match e {
             AppError::BadRequest(message) => Self::bad_request(message),
             AppError::NotFound(message) => Self {
@@ -69,15 +86,21 @@ impl From<AppError> for OpenAiApiError {
                 param: None,
                 code: None,
             },
-            // Never leak internal details (DB, OIDC, ...) to API clients;
-            // the detail is logged server-side.
-            other => {
-                tracing::error!(
-                    error = other.to_string(),
-                    status = "openai_api_internal_error"
-                );
-                Self::internal("Internal server error")
+            AppError::Infra(InfraError::NotFound(_)) => Self {
+                status: StatusCode::NOT_FOUND,
+                message: "Not found".into(),
+                err_type: "invalid_request_error",
+                param: None,
+                code: None,
             },
+            AppError::Infra(InfraError::Conflict(_)) => Self {
+                status: StatusCode::CONFLICT,
+                message: "Conflict".into(),
+                err_type: "invalid_request_error",
+                param: None,
+                code: None,
+            },
+            _ => Self::internal("Internal server error"),
         }
     }
 }
@@ -224,6 +247,24 @@ mod tests {
             error.into_response().status(),
             StatusCode::INTERNAL_SERVER_ERROR
         );
+    }
+
+    #[tokio::test]
+    async fn app_error_infra_not_found_maps_to_404() {
+        let error = OpenAiApiError::from(AppError::Infra(InfraError::NotFound(
+            "relation does not exist".into(),
+        )));
+        let value = error_json(error).await;
+        assert_eq!(value["error"]["message"], "Not found");
+        assert!(!value["error"]["message"].to_string().contains("relation"));
+    }
+
+    #[tokio::test]
+    async fn app_error_infra_conflict_maps_to_409() {
+        let error = OpenAiApiError::from(AppError::Infra(InfraError::Conflict(
+            "unique violation".into(),
+        )));
+        assert_eq!(error.into_response().status(), StatusCode::CONFLICT);
     }
 
     #[tokio::test]

@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 
 use deadpool_diesel::postgres::Pool;
 use serde_json::Value;
-use tracing::{info, instrument};
+use tracing::{info, instrument, warn};
 
 use crate::domain::models::document::{
     CreateDocument, Document, DocumentData, DocumentId, MimeType, ReindexMode,
@@ -118,11 +118,11 @@ impl KnowledgeService {
         };
         let result = knowledge_base_repository::insert(&self.pool, &cmd).await;
         if let Err(e) = &result {
-            info!(error = e.to_string(), status = "failed");
+            warn!(error = e.to_string(), status = "failed");
         }
         let kb = result?;
         if let Err(e) = kb.render_description() {
-            info!(error = e.to_string(), status = "failed");
+            warn!(error = e.to_string(), status = "failed");
             return Err(AppError::BodyParsingError(e.to_string()));
         }
 
@@ -131,7 +131,7 @@ impl KnowledgeService {
             .create_collection(&kb.id, self.embedding_dimensions as u64)
             .await
         {
-            info!(
+            warn!(
                 kb_id = kb.id.0.to_string(),
                 error = e.to_string(),
                 status = "failed"
@@ -149,7 +149,7 @@ impl KnowledgeService {
             .sync_field_indexes(&kb.id, &parsed_indexes.unwrap_or_default(), acl)
             .await
         {
-            info!(
+            warn!(
                 kb_id = kb.id.0.to_string(),
                 error = e.to_string(),
                 status = "failed"
@@ -166,7 +166,7 @@ impl KnowledgeService {
         let result = knowledge_base_repository::list_all(&self.pool).await;
         match &result {
             Ok(kbs) => info!(kb_count = kbs.len(), status = "success"),
-            Err(e) => info!(error = e.to_string(), status = "failed"),
+            Err(e) => warn!(error = e.to_string(), status = "failed"),
         }
         Ok(result?)
     }
@@ -176,8 +176,8 @@ impl KnowledgeService {
         let result = knowledge_base_repository::get_by_id(&self.pool, id).await;
         match &result {
             Ok(Some(_)) => info!(status = "success"),
-            Ok(None) => info!(status = "not_found"),
-            Err(e) => info!(error = e.to_string(), status = "failed"),
+            Ok(None) => warn!(status = "not_found"),
+            Err(e) => warn!(error = e.to_string(), status = "failed"),
         }
         Ok(result?)
     }
@@ -191,7 +191,7 @@ impl KnowledgeService {
     ) -> Result<Vec<KnowledgeBase>, AppError> {
         let result = knowledge_base_repository::list_all(&self.pool).await;
         match &result {
-            Err(e) => info!(error = e.to_string(), status = "failed"),
+            Err(e) => warn!(error = e.to_string(), status = "failed"),
             Ok(_) => {},
         }
         let kbs = result?;
@@ -233,7 +233,7 @@ impl KnowledgeService {
 
         let result = knowledge_base_repository::update(&self.pool, &kb).await;
         if let Err(e) = &result {
-            info!(
+            warn!(
                 kb_id = kb.id.0.to_string(),
                 error = e.to_string(),
                 status = "failed"
@@ -246,7 +246,7 @@ impl KnowledgeService {
             .sync_field_indexes(&kb.id, &kb.indexes, acl)
             .await
         {
-            info!(
+            warn!(
                 kb_id = kb.id.0.to_string(),
                 error = e.to_string(),
                 status = "failed"
@@ -263,8 +263,8 @@ impl KnowledgeService {
         let result = knowledge_base_repository::delete(&self.pool, id).await;
         match &result {
             Ok(true) => info!(status = "success"),
-            Ok(false) => info!(status = "not_found"),
-            Err(e) => info!(error = e.to_string(), status = "failed"),
+            Ok(false) => warn!(status = "not_found"),
+            Err(e) => warn!(error = e.to_string(), status = "failed"),
         }
         if !result? {
             return Err(AppError::NotFound("KB not found".into()));
@@ -272,7 +272,7 @@ impl KnowledgeService {
 
         match self.qdrant_client.delete_collection(&id).await {
             Ok(()) => info!(kb_id = id.0.to_string(), status = "collection_deleted"),
-            Err(e) => info!(
+            Err(e) => warn!(
                 kb_id = id.0.to_string(),
                 error = e.to_string(),
                 status = "collection_delete_failed"
@@ -312,7 +312,7 @@ impl KnowledgeService {
         };
         let result = document_repository::insert(&self.pool, &cmd, &data).await;
         if let Err(e) = &result {
-            info!(doc_id = id, error = e.to_string(), status = "failed");
+            warn!(doc_id = id, error = e.to_string(), status = "failed");
         }
         let doc = result?;
 
@@ -320,7 +320,7 @@ impl KnowledgeService {
             .index_document_text(&doc, text, kb.language.as_deref())
             .await
         {
-            info!(doc_id = id, error = e.to_string(), status = "index_failed");
+            warn!(doc_id = id, error = e.to_string(), status = "index_failed");
             return Err(e);
         }
 
@@ -340,7 +340,7 @@ impl KnowledgeService {
             document_repository::list_by_kb_page(&self.pool, kb_id, filter, cursor, limit).await;
         match &result {
             Ok((docs, _)) => info!(doc_count = docs.len(), status = "success"),
-            Err(e) => info!(error = e.to_string(), status = "failed"),
+            Err(e) => warn!(error = e.to_string(), status = "failed"),
         }
         Ok(result?)
     }
@@ -356,7 +356,7 @@ impl KnowledgeService {
             document_repository::list_versions_page_by_kb(&self.pool, kb_id, cursor, limit).await;
         match &result {
             Ok((items, _)) => info!(version_count = items.len(), status = "success"),
-            Err(e) => info!(error = e.to_string(), status = "failed"),
+            Err(e) => warn!(error = e.to_string(), status = "failed"),
         }
         Ok(result?)
     }
@@ -366,8 +366,8 @@ impl KnowledgeService {
         let result = document_repository::get_by_id(&self.pool, id).await;
         match &result {
             Ok(Some(_)) => info!(status = "success"),
-            Ok(None) => info!(status = "not_found"),
-            Err(e) => info!(error = e.to_string(), status = "failed"),
+            Ok(None) => warn!(status = "not_found"),
+            Err(e) => warn!(error = e.to_string(), status = "failed"),
         }
         Ok(result?)
     }
@@ -380,8 +380,8 @@ impl KnowledgeService {
         let result = document_repository::get_data_by_id(&self.pool, id).await;
         match &result {
             Ok(Some(_)) => info!(status = "success"),
-            Ok(None) => info!(status = "not_found"),
-            Err(e) => info!(error = e.to_string(), status = "failed"),
+            Ok(None) => warn!(status = "not_found"),
+            Err(e) => warn!(error = e.to_string(), status = "failed"),
         }
         Ok(result?)
     }
@@ -395,8 +395,8 @@ impl KnowledgeService {
         let result = document_repository::get_with_data(&self.pool, id, acl_login).await;
         match &result {
             Ok(Some(_)) => info!(status = "success"),
-            Ok(None) => info!(status = "not_found"),
-            Err(e) => info!(error = e.to_string(), status = "failed"),
+            Ok(None) => warn!(status = "not_found"),
+            Err(e) => warn!(error = e.to_string(), status = "failed"),
         }
         Ok(result?.map(|(doc, data)| {
             let doc_data = DocumentData {
@@ -434,7 +434,7 @@ impl KnowledgeService {
 
         let result = document_repository::update(&self.pool, &doc, &data).await;
         if let Err(e) = &result {
-            info!(error = e.to_string(), status = "failed");
+            warn!(error = e.to_string(), status = "failed");
         }
         let updated_doc = result?;
 
@@ -442,7 +442,7 @@ impl KnowledgeService {
             .reindex_document_text(&updated_doc, text, kb.language.as_deref())
             .await
         {
-            info!(
+            warn!(
                 doc_id = updated_doc.id.0,
                 error = e.to_string(),
                 status = "index_failed"
@@ -472,7 +472,7 @@ impl KnowledgeService {
         let result =
             document_repository::update_metadata(&self.pool, id, &title, &url, &metadata).await;
         if let Err(e) = &result {
-            info!(error = e.to_string(), status = "failed");
+            warn!(error = e.to_string(), status = "failed");
         }
         let updated_doc = result?;
 
@@ -481,7 +481,7 @@ impl KnowledgeService {
             .update_chunk_metadata(&doc.kb_id, id, &title, &url, &metadata)
             .await
         {
-            info!(doc_id = id.0, error = e.to_string(), status = "failed");
+            warn!(doc_id = id.0, error = e.to_string(), status = "failed");
             return Err(e);
         }
 
@@ -499,8 +499,8 @@ impl KnowledgeService {
         let result = document_repository::delete(&self.pool, id).await;
         match &result {
             Ok(true) => info!(status = "success"),
-            Ok(false) => info!(status = "not_found"),
-            Err(e) => info!(error = e.to_string(), status = "failed"),
+            Ok(false) => warn!(status = "not_found"),
+            Err(e) => warn!(error = e.to_string(), status = "failed"),
         }
         if !result? {
             return Err(AppError::NotFound("Document not found".into()));
@@ -508,7 +508,7 @@ impl KnowledgeService {
 
         match self.qdrant_client.delete_by_document(&doc.kb_id, id).await {
             Ok(()) => info!(status = "qdrant_cleanup_success"),
-            Err(e) => info!(error = e.to_string(), status = "qdrant_cleanup_failed"),
+            Err(e) => warn!(error = e.to_string(), status = "qdrant_cleanup_failed"),
         }
 
         Ok(())
@@ -519,7 +519,7 @@ impl KnowledgeService {
         let result = document_repository::delete_by_kb(&self.pool, kb_id).await;
         match &result {
             Ok(count) => info!(deleted = count, status = "success"),
-            Err(e) => info!(error = e.to_string(), status = "failed"),
+            Err(e) => warn!(error = e.to_string(), status = "failed"),
         }
         Ok(result?)
     }

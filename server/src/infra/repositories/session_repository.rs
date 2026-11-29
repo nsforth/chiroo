@@ -60,7 +60,7 @@ impl SessionRepository {
         let decrypted = crypto::decrypt(bytes, &self.encryption_key)?;
         String::from_utf8(decrypted)
             .map(|decrypted| SecretBox::from(decrypted))
-            .map_err(|_| InfraError::InternalServerError)
+            .map_err(|e| InfraError::InternalServerError(e.to_string()))
     }
 
     fn session_from_db(&self, db: SessionDb) -> Result<Session, InfraError> {

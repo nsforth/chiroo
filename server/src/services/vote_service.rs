@@ -5,7 +5,7 @@ use crate::errors::AppError;
 use crate::infra::repositories::vote_repository::{self, NewVoteDb};
 use crate::operation_result::OperationResult;
 use deadpool_diesel::postgres::Pool;
-use tracing::{info, instrument};
+use tracing::{info, instrument, warn};
 
 #[derive(Clone)]
 pub struct VoteService {
@@ -23,10 +23,10 @@ impl VoteService {
             vote_repository::get_votes_for_chat(&self.pool, chat_id)
                 .await
                 .map(|votes| votes.iter().map(Into::into).collect())
-                .map_err(|_| AppError::InternalServerError);
+                .map_err(AppError::from);
         match &result {
             Ok(votes) => info!(count = votes.len(), status = result.status()),
-            Err(e) => info!(error = e.to_string(), status = result.status()),
+            Err(e) => warn!(error = e.to_string(), status = result.status()),
         }
         result
     }
@@ -44,10 +44,10 @@ impl VoteService {
         )
         .await
         .map(Into::into)
-        .map_err(|_| AppError::InternalServerError);
+        .map_err(AppError::from);
         match &result {
             Ok(vote) => info!(vote_type = ?vote.vote_type, status = result.status()),
-            Err(e) => info!(error = e.to_string(), status = result.status()),
+            Err(e) => warn!(error = e.to_string(), status = result.status()),
         }
         result
     }
@@ -69,10 +69,10 @@ impl VoteService {
         )
         .await
         .map(Into::into)
-        .map_err(|_| AppError::InternalServerError);
+        .map_err(AppError::from);
         match &result {
             Ok(vote) => info!(vote_type = ?vote.vote_type, status = result.status()),
-            Err(e) => info!(error = e.to_string(), status = result.status()),
+            Err(e) => warn!(error = e.to_string(), status = result.status()),
         }
         result
     }
@@ -81,10 +81,10 @@ impl VoteService {
     pub async fn unvote(&self, chat_id: ChatId, scenario_id: ScenarioId) -> Result<bool, AppError> {
         let result = vote_repository::delete_vote(&self.pool, chat_id.0, scenario_id.0)
             .await
-            .map_err(|_| AppError::InternalServerError);
+            .map_err(AppError::from);
         match &result {
             Ok(deleted) => info!(deleted = deleted, status = result.status()),
-            Err(e) => info!(error = e.to_string(), status = result.status()),
+            Err(e) => warn!(error = e.to_string(), status = result.status()),
         }
         result
     }
@@ -106,12 +106,12 @@ impl VoteService {
                     .collect::<Vec<VoteWithChat>>();
                 (votes, total)
             })
-            .map_err(|_| AppError::InternalServerError);
+            .map_err(AppError::from);
         match &result {
             Ok((votes, total)) => {
                 info!(count = votes.len(), total = total, status = result.status())
             },
-            Err(e) => info!(error = e.to_string(), status = result.status()),
+            Err(e) => warn!(error = e.to_string(), status = result.status()),
         }
         result
     }

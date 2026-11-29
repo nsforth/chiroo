@@ -1,6 +1,6 @@
 use std::time::Duration;
 use tokio::sync::OnceCell;
-use tracing::{info, instrument};
+use tracing::{debug, info, instrument, warn, Instrument, Span};
 
 use deadpool_diesel::postgres::Pool;
 use secrecy::{ExposeSecret, SecretBox};
@@ -65,15 +65,19 @@ impl AuthService {
 
     #[instrument(skip(self))]
     pub fn start_background_jobs(self, cleanup_interval: Duration) {
-        tokio::spawn(async move {
-            let mut interval = tokio::time::interval(cleanup_interval);
-            loop {
-                interval.tick().await;
-                if let Err(e) = self.cleanup_expired().await {
-                    tracing::error!(error = e.to_string(), status = "cleanup_failed");
+        let span = Span::current();
+        tokio::spawn(
+            async move {
+                let mut interval = tokio::time::interval(cleanup_interval);
+                loop {
+                    interval.tick().await;
+                    if let Err(e) = self.cleanup_expired().await {
+                        warn!(error = e.to_string(), status = "cleanup_failed");
+                    }
                 }
             }
-        });
+            .instrument(span),
+        );
     }
 
     #[instrument(skip(self))]
@@ -99,7 +103,11 @@ impl AuthService {
                             user_id: session.user_id,
                             session_id: Some(session.id.0.to_string()),
                         }),
-                        _ => AuthResult::Invalid,
+                        Ok(None) => AuthResult::Invalid,
+                        Err(e) => {
+                            warn!(error = e.to_string(), status = "session_lookup_failed");
+                            AuthResult::Invalid
+                        },
                     }
                 },
                 None => AuthResult::Invalid,
@@ -110,13 +118,24 @@ impl AuthService {
                     .await
                 {
                     Ok((new_token, auth_user)) => AuthResult::Refreshed(auth_user, new_token),
-                    Err(_e) => AuthResult::Expired,
+                    Err(e) => {
+                        warn!(error = e.to_string(), status = "refresh_failed");
+                        AuthResult::Expired
+                    },
                 },
                 None => AuthResult::Invalid,
             },
-            TokenStatus::Invalid(_e) => AuthResult::Invalid,
+            TokenStatus::Invalid(reason) => {
+                warn!(error = reason, status = "invalid_token");
+                AuthResult::Invalid
+            },
         };
-        info!(auth_result = %result, status = result.status());
+        // Valid/refreshed auth is routine and goes to debug; failures stay at warn.
+        if result.is_success() {
+            debug!(auth_result = %result, status = result.status());
+        } else {
+            warn!(auth_result = %result, status = result.status());
+        }
         result
     }
 
@@ -128,19 +147,25 @@ impl AuthService {
         let client = self.get_client().await?;
         let claims = match client.verify_access_token(token).await {
             TokenStatus::Valid(claims) => claims,
-            _ => return Err(AppError::Unauthorized),
+            other => {
+                warn!(error = format!("{other:?}"), status = "failed");
+                return Err(AppError::Unauthorized);
+            },
         };
-        let user: User = user_repository::find_by_sso_id(&self.pool, &claims.sub)
+        let Some(user): Option<User> = user_repository::find_by_sso_id(&self.pool, &claims.sub)
             .await?
             .map(Into::into)
-            .ok_or_else(|| AppError::Unauthorized)?;
+        else {
+            warn!(sso_id = %claims.sub, status = "user_not_found");
+            return Err(AppError::Unauthorized);
+        };
         let result = Ok(AuthUser {
             user_id: user.id,
             session_id: None,
         });
         match &result {
             Ok(_) => info!(status = result.status()),
-            Err(e) => info!(error = e.to_string(), status = result.status()),
+            Err(e) => warn!(error = e.to_string(), status = result.status()),
         }
         result
     }
@@ -261,11 +286,12 @@ impl AuthService {
     pub async fn cleanup_expired(&self) -> Result<usize, AppError> {
         let result = session_repository::delete_expired(&self.pool)
             .await
-            .map_err(|_| AppError::InternalServerError);
+            .map_err(AppError::from);
         match &result {
             Ok(count) if *count > 0usize => info!(deleted = count, status = result.status()),
-            Ok(count) => info!(deleted = count, status = result.status()),
-            Err(e) => info!(error = e.to_string(), status = result.status()),
+            // Nothing expired: routine, debug only.
+            Ok(count) => debug!(deleted = count, status = result.status()),
+            Err(e) => warn!(error = e.to_string(), status = result.status()),
         }
         result
     }

@@ -69,7 +69,7 @@ pub struct NewRoundDb {
 
 fn map_json_error(e: serde_json::Error) -> InfraError {
     debug!(error = e.to_string(), status = "failed");
-    InfraError::InternalServerError
+    InfraError::InternalServerError(e.to_string())
 }
 
 fn parse_json<T>(value: serde_json::Value) -> Result<T, InfraError>
@@ -268,7 +268,9 @@ pub async fn insert_scenario(
 
     match result {
         Some(scenario) => Ok(scenario),
-        None => Err(InfraError::InternalServerError),
+        None => Err(InfraError::InternalServerError(format!(
+            "scenario {scenario_id} not found after insert"
+        ))),
     }
 }
 
@@ -317,7 +319,9 @@ pub async fn update_scenario(
 
     match result {
         Some(scenario) => Ok(scenario),
-        None => Err(InfraError::InternalServerError),
+        None => Err(InfraError::InternalServerError(format!(
+            "scenario {id} not found after update"
+        ))),
     }
 }
 
@@ -351,7 +355,10 @@ pub async fn insert_round(
                 .map_err(map_infra_error)?;
 
                 let Some(new_updated_at) = new_updated_at else {
-                    return Err(InfraError::Conflict);
+                    return Err(InfraError::Conflict(format!(
+                        "scenario {} was modified concurrently",
+                        scenario_id.0
+                    )));
                 };
 
                 diesel::insert_into(rounds::table)

@@ -3,7 +3,7 @@ use std::fs;
 
 use anyhow::{Context, Result};
 use serde_json::Value;
-use tracing::{info, instrument};
+use tracing::{info, instrument, warn};
 
 /// Loads all localization bundles from `dir`. Each `*.json` file becomes an
 /// entry keyed by its language code (the file stem), holding the raw parsed
@@ -14,7 +14,7 @@ pub fn load(dir: &str) -> Result<HashMap<String, Value>> {
     let result = load_bundles(dir);
     match &result {
         Ok(by_lang) => info!(lang_count = by_lang.len(), status = "success"),
-        Err(e) => info!(error = e.to_string(), status = "failed"),
+        Err(e) => warn!(error = e.to_string(), status = "failed"),
     }
     result
 }

@@ -4,6 +4,7 @@ use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::Json;
 use serde_json::json;
+use tracing::{error, warn};
 
 use crate::infra::errors::InfraError;
 use crate::operation_result::OperationResult;
@@ -22,6 +23,7 @@ pub enum AppError {
     RerankError(String),
     BadRequest(String),
     Conflict,
+    Infra(InfraError),
 }
 
 impl Display for AppError {
@@ -39,12 +41,35 @@ impl Display for AppError {
             AppError::RerankError(e) => write!(f, "Rerank error: {}", e),
             AppError::BadRequest(e) => write!(f, "Bad request: {}", e),
             AppError::Conflict => write!(f, "Conflict"),
+            AppError::Infra(e) => Display::fmt(e, f),
         }
     }
 }
 
 impl IntoResponse for AppError {
     fn into_response(self) -> axum::response::Response {
+        // Central error log: every AppError reaching the wire is logged with its full
+        // detail here, regardless of whether the caller logged it on the way.
+        let status = match &self {
+            Self::InternalServerError
+            | Self::DatabaseError(_)
+            | Self::OidcError(_)
+            | Self::QdrantError(_)
+            | Self::EmbeddingError(_)
+            | Self::RerankError(_)
+            | Self::Infra(InfraError::InternalServerError(_)) => StatusCode::INTERNAL_SERVER_ERROR,
+            Self::NotFound(_) | Self::Infra(InfraError::NotFound(_)) => StatusCode::NOT_FOUND,
+            Self::BodyParsingError(_) | Self::BadRequest(_) => StatusCode::BAD_REQUEST,
+            Self::Unauthorized => StatusCode::UNAUTHORIZED,
+            Self::Forbidden => StatusCode::FORBIDDEN,
+            Self::Conflict | Self::Infra(InfraError::Conflict(_)) => StatusCode::CONFLICT,
+        };
+        if status.is_server_error() {
+            error!(error = self.to_string(), status = "failed");
+        } else {
+            warn!(error = self.to_string(), status = "failed");
+        }
+
         let (status, err_msg) = match self {
             Self::InternalServerError => (
                 StatusCode::INTERNAL_SERVER_ERROR,
@@ -76,6 +101,17 @@ impl IntoResponse for AppError {
             ),
             Self::BadRequest(message) => (StatusCode::BAD_REQUEST, message),
             Self::Conflict => (StatusCode::CONFLICT, String::from("Conflict")),
+            // The client gets a generic message; the detail is already logged above.
+            Self::Infra(InfraError::NotFound(_)) => {
+                (StatusCode::NOT_FOUND, String::from("Not found"))
+            },
+            Self::Infra(InfraError::Conflict(_)) => {
+                (StatusCode::CONFLICT, String::from("Conflict"))
+            },
+            Self::Infra(InfraError::InternalServerError(_)) => (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                String::from("Internal Server Error"),
+            ),
         };
         (status, Json(json!({ "message": err_msg }))).into_response()
     }
@@ -107,11 +143,7 @@ impl From<jsonwebtoken::errors::Error> for AppError {
 
 impl From<InfraError> for AppError {
     fn from(e: InfraError) -> Self {
-        match e {
-            InfraError::InternalServerError => Self::InternalServerError,
-            InfraError::NotFound => Self::NotFound("Not found".into()),
-            InfraError::Conflict => Self::Conflict,
-        }
+        Self::Infra(e)
     }
 }
 

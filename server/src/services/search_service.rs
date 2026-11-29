@@ -2,7 +2,7 @@ use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 
 use futures::future::join_all;
-use tracing::{info, instrument};
+use tracing::{info, instrument, warn};
 
 use crate::domain::models::document_chunk::{DocumentChunkId, SearchedChunk};
 use crate::domain::models::knowledge_base::{KnowledgeBase, KnowledgeBaseId};
@@ -47,7 +47,7 @@ impl SearchService {
         let result = self.search_impl(queries, kbs, filters, params, login).await;
         match &result {
             Ok(chunks) => info!(chunks = chunks.len(), status = result.status()),
-            Err(e) => info!(error = e.to_string(), status = result.status()),
+            Err(e) => warn!(error = e.to_string(), status = result.status()),
         }
         result
     }

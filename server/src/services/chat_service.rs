@@ -7,7 +7,7 @@ use crate::infra::repositories::chat_repository;
 use crate::operation_result::OperationResult;
 use crate::services::scenario_service::ScenarioService;
 use deadpool_diesel::postgres::Pool;
-use tracing::{info, instrument};
+use tracing::{info, instrument, warn};
 
 #[derive(Clone)]
 pub struct ChatService {
@@ -33,7 +33,7 @@ impl ChatService {
         };
         match &result {
             Ok(chats) => info!(chats_len = chats.len(), status = result.status()),
-            Err(e) => info!(error = e.to_string(), status = result.status()),
+            Err(e) => warn!(error = e.to_string(), status = result.status()),
         }
         result
     }
@@ -49,14 +49,16 @@ impl ChatService {
             };
         match &result {
             Ok(_) => info!(status = result.status()),
-            Err(e) => info!(error = e.to_string(), status = result.status()),
+            Err(e) => warn!(error = e.to_string(), status = result.status()),
         }
         result
     }
 
     /// Create a new chat with an optional first message.
-    /// The chat title is derived from the first message (first 15 chars + "...").
-    #[instrument(skip(self))]
+    /// The chat title is derived from the first message (first 50 chars + "...").
+    #[instrument(skip(self, first_message), fields(
+        first_message = ?first_message.as_deref().map(Message::make_title)
+    ))]
     pub async fn create_chat(
         &self,
         first_message: Option<String>,
@@ -68,7 +70,7 @@ impl ChatService {
         let result: Result<Chat, AppError> = chat_repository::insert(&self.pool, new_chat)
             .await
             .map(Into::into)
-            .map_err(|_| AppError::InternalServerError);
+            .map_err(AppError::from);
         let result = match result {
             Ok(chat) => {
                 if let Some(text) = first_message {
@@ -83,7 +85,7 @@ impl ChatService {
         };
         match &result {
             Ok(chat) => info!(title = ?chat.title, status = result.status()),
-            Err(e) => info!(error = e.to_string(), status = result.status()),
+            Err(e) => warn!(error = e.to_string(), status = result.status()),
         }
         result
     }
@@ -101,10 +103,10 @@ impl ChatService {
         let result: Result<Chat, AppError> = chat_repository::insert(&self.pool, new_chat)
             .await
             .map(Into::into)
-            .map_err(|_| AppError::InternalServerError);
+            .map_err(AppError::from);
         match &result {
             Ok(chat) => info!(title = ?chat.title, status = result.status()),
-            Err(e) => info!(error = e.to_string(), status = result.status()),
+            Err(e) => warn!(error = e.to_string(), status = result.status()),
         }
         result
     }
@@ -115,11 +117,11 @@ impl ChatService {
         let result = match chat_repository::delete(&self.pool, *chat_id, *user_id).await {
             Ok(false) => Err(AppError::NotFound("Chat not found".into())),
             Ok(true) => Ok(()),
-            Err(_) => Err(AppError::InternalServerError),
+            Err(e) => Err(AppError::from(e)),
         };
         match &result {
             Ok(()) => info!(status = result.status()),
-            Err(e) => info!(error = e.to_string(), status = result.status()),
+            Err(e) => warn!(error = e.to_string(), status = result.status()),
         }
         result
     }
@@ -141,14 +143,14 @@ impl ChatService {
         .await
         {
             Ok(chat) => Ok(chat.into()),
-            Err(crate::infra::errors::InfraError::NotFound) => {
+            Err(crate::infra::errors::InfraError::NotFound(_)) => {
                 Err(AppError::NotFound("Chat not found".into()))
             },
-            Err(_) => Err(AppError::InternalServerError),
+            Err(e) => Err(AppError::from(e)),
         };
         match &result {
             Ok(chat) => info!(title = ?chat.title, status = result.status()),
-            Err(e) => info!(error = e.to_string(), status = result.status()),
+            Err(e) => warn!(error = e.to_string(), status = result.status()),
         }
         result
     }
@@ -159,11 +161,11 @@ impl ChatService {
         let result = match chat_repository::is_owner(&self.pool, chat_id, user_id).await {
             Ok(true) => Ok(()),
             Ok(false) => Err(AppError::NotFound("Chat not found".into())),
-            Err(_) => Err(AppError::InternalServerError),
+            Err(e) => Err(AppError::from(e)),
         };
         match &result {
             Ok(()) => info!(is_owner = true, status = result.status()),
-            Err(e) => info!(
+            Err(e) => warn!(
                 error = e.to_string(),
                 is_owner = false,
                 status = result.status()
@@ -185,14 +187,14 @@ impl ChatService {
                 .await
             {
                 Ok(chat) => Ok(chat.into()),
-                Err(crate::infra::errors::InfraError::NotFound) => {
+                Err(crate::infra::errors::InfraError::NotFound(_)) => {
                     Err(AppError::NotFound("Chat not found".into()))
                 },
-                Err(_) => Err(AppError::InternalServerError),
+                Err(e) => Err(AppError::from(e)),
             };
         match &result {
             Ok(chat) => info!(is_public = chat.public, status = result.status()),
-            Err(e) => info!(error = e.to_string(), status = result.status()),
+            Err(e) => warn!(error = e.to_string(), status = result.status()),
         }
         result
     }

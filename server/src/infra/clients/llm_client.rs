@@ -19,7 +19,7 @@ use serde::Serialize;
 use serde_json::Value;
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
-use tracing::{debug, instrument, trace};
+use tracing::{debug, instrument, trace, Instrument, Span};
 use uuid::Uuid;
 
 use crate::domain::models::chat::ChatId;
@@ -151,23 +151,29 @@ impl LlmClient {
         let model = self.model.clone();
         let include_usage = self.include_usage;
         let (tx, rx) = mpsc::channel(64);
+        // The spawned task runs in a new task; propagate the current span so the round's
+        // debug trace keeps the caller's context (stream/scenario chain).
+        let span = Span::current();
 
-        tokio::spawn(async move {
-            if let Err(e) =
-                run_round(client, model, params, chat_id, include_usage, tx.clone()).await
-            {
-                debug!(
-                    chat_id = ?chat_id,
-                    error = format_error_chain(&*e, ""),
-                    status = "failed"
-                );
-                let _ = tx
-                    .send(MessageStreamEvent::Error {
-                        error_text: format_error_chain(&*e, ""),
-                    })
-                    .await;
+        tokio::spawn(
+            async move {
+                if let Err(e) =
+                    run_round(client, model, params, chat_id, include_usage, tx.clone()).await
+                {
+                    debug!(
+                        chat_id = ?chat_id,
+                        error = format_error_chain(&*e, ""),
+                        status = "failed"
+                    );
+                    let _ = tx
+                        .send(MessageStreamEvent::Error {
+                            error_text: format_error_chain(&*e, ""),
+                        })
+                        .await;
+                }
             }
-        });
+            .instrument(span),
+        );
 
         ReceiverStream::new(rx)
     }

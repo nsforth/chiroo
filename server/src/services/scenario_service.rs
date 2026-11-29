@@ -6,7 +6,7 @@ use crate::operation_result::OperationResult;
 use crate::utils::LogView;
 use chrono::NaiveDateTime;
 use deadpool_diesel::postgres::Pool;
-use tracing::{info, instrument};
+use tracing::{info, instrument, warn};
 
 #[derive(Clone)]
 pub struct ScenarioService {
@@ -25,7 +25,7 @@ impl ScenarioService {
             .map_err(Into::into);
         match &result {
             Ok(s) => info!(count = s.len(), status = result.status()),
-            Err(e) => info!(error = e.to_string(), status = result.status()),
+            Err(e) => warn!(error = e.to_string(), status = result.status()),
         }
         result
     }
@@ -41,7 +41,7 @@ impl ScenarioService {
             .map_err(Into::into);
         match &result {
             Ok(r) => info!(found = r.is_some(), status = result.status()),
-            Err(e) => info!(error = e.to_string(), status = result.status()),
+            Err(e) => warn!(error = e.to_string(), status = result.status()),
         }
         result
     }
@@ -58,7 +58,7 @@ impl ScenarioService {
             .map_err(Into::into);
         match &result {
             Ok(s) => info!(id = ?s.id, status = result.status()),
-            Err(e) => info!(error = e.to_string(), status = result.status()),
+            Err(e) => warn!(error = e.to_string(), status = result.status()),
         }
         result
     }
@@ -75,7 +75,7 @@ impl ScenarioService {
             .map_err(Into::into);
         match &result {
             Ok(s) => info!(id = ?s.id, status = result.status()),
-            Err(e) => info!(error = e.to_string(), status = result.status()),
+            Err(e) => warn!(error = e.to_string(), status = result.status()),
         }
         result
     }
@@ -99,7 +99,7 @@ impl ScenarioService {
         .map_err(Into::into);
         match &result {
             Ok(updated_at) => info!(updated_at = %updated_at, status = result.status()),
-            Err(e) => info!(error = e.to_string(), status = result.status()),
+            Err(e) => warn!(error = e.to_string(), status = result.status()),
         }
         result
     }
@@ -111,7 +111,7 @@ impl ScenarioService {
             .map_err(Into::into);
         match &result {
             Ok(deleted) => info!(deleted = deleted, status = result.status()),
-            Err(e) => info!(error = e.to_string(), status = result.status()),
+            Err(e) => warn!(error = e.to_string(), status = result.status()),
         }
         result
     }
@@ -127,7 +127,7 @@ impl ScenarioService {
             .map_err(Into::into);
         match &result {
             Ok(count) => info!(deleted = count, status = result.status()),
-            Err(e) => info!(error = e.to_string(), status = result.status()),
+            Err(e) => warn!(error = e.to_string(), status = result.status()),
         }
         result
     }

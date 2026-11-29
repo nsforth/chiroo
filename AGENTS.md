@@ -262,54 +262,131 @@ validation, and tool input schemas — do not hand-roll type guards.
   behavior, the `CHIROO_BRANDING__*` env vars, or their defaults change, update
   `BRANDING.md` (and keep the README pointer in sync).
 
-## Service layer logging
+## Logging rules (normative)
 
-All public methods in `server/src/services/*.rs` must have `#[instrument(skip(self))]`:
+The level matrix below is MANDATORY. Any deviation from it must be listed in the
+Exceptions subsection of this section — unlisted deviations are forbidden.
 
-- Wraps execution in a tracing span with the method name and parameter values.
-  Every `tracing::info!()` call inside automatically includes the span context
-  in the log output.
-- `SecretBox` is safe — its `Debug` impl redacts the value.
-- Skip plain-string secrets explicitly: `#[instrument(skip(self, code, state))]`.
+### Level matrix
 
-Exit logging (`info!`):
-- `info!(key = value, status = result.status())` — result fields, `status` is ALWAYS last.
-- `info!(status = "success")` — for simple success-only paths (no `Result`).
-- `info!(error = ..., status = result.status())` — on error.
+| Outcome | Level |
+|---|---|
+| Success / positive outcome (`status = "success"` or a positive value) | `info!` |
+| Pipeline start whose outcome is not yet known (`status = "started"`) | `info!` |
+| Non-success at the service/handler/central level (`status = "failed"`, `"not_found"`, or another documented non-success value) | `warn!` |
+| Server-internal failure surfacing as 5xx (central logger, fatal background failures) | `error!` |
+| Infra detail (repositories, clients — the `debug` tier) and the internal LLM trace | `debug!` (exceptions 1–2) |
+| `trace!` | only as a payload-detail companion to the `debug!` LLM trace in `llm_client` (the `*_json` lines) |
 
-Do NOT add `#[instrument]` on private/helper methods — only on public entry points.
-Do NOT manually log entry params — the span covers that.
+Rationale: errors are rare and deserve attention — a `warn`-only view
+(`RUST_LOG=warn`) must show every failure; `info` shows successes only.
+Background-task failures are `warn!` (the loop continues); `error!` only when the
+task dies or the failure blocks a mandatory pipeline step.
 
-Example:
+### The `status` field
+
+- ALWAYS the last field of the log macro.
+- Every log line that records an operation outcome carries a `status` field; bare
+  startup/shutdown announcements (`main.rs`) are exempt.
+- Vocabulary: `"success"` | `"failed"` | a documented non-success value from the
+  canonical list below. Any new token must be added to that list in the same change.
+- Result data goes in as structured `key = value` fields, not in the message string.
+
+Canonical non-success/positive tokens (code inventory):
+`"not_found"`, `"started"`, `"completed"`, `"completed_with_errors"`,
+`"index_failed"`, `"qdrant_cleanup_failed"`, `"collection_delete_failed"`,
+`"invalid_token"`, `"refresh_failed"`, `"session_lookup_failed"`, `"user_not_found"`,
+`"openai_api_internal_error"`, `"update_scenario_failed"`, `"cleanup_failed"`,
+`"prompt_rendered"`, `"round_start"`, `"llm_call_start"`, `"llm_call_start_json"`,
+`"llm_call_finish"`, `"llm_call_finish_json"`, `"round_finished"`, `"round_finished_json"`,
+`"usage_grace_timeout"`, `"usage_drain_failed"`, `"collection_created"`, `"collection_deleted"`.
+
+### Spans
+
+- All public methods in `server/src/services/*.rs`: `#[instrument(skip(self))]`
+  (skip large/non-Debug/secret args); wraps execution in a span with method name and
+  parameter values. Private helpers and constructors are NOT instrumented; do not
+  manually log entry params — the span covers that.
+- **Span propagation across `tokio::spawn` is MANDATORY** — a spawned task that calls
+  instrumented services must inherit the caller's span, otherwise the whole pipeline
+  loses its `chat_id`/`scenario_id` context:
+  ```rust
+  let span = Span::current();
+  tokio::spawn(async move { /* ... */ }.instrument(span));
+  ```
+  (take `Span::current()` in the caller's context, before the spawn).
+  Known sites: `AiService::spawn_scenario`, `LlmClient::execute_round`,
+  `AuthService::start_background_jobs`. Startup spawns with an empty caller span
+  capture an empty span — allowed, nothing is lost.
+- `SecretBox` is safe to log — its `Debug` impl redacts the value.
+  Skip plain-string secrets explicitly: `#[instrument(skip(self, code, state))]`.
+
+### Error detail
+
+- Error detail must never be dropped: where the source error is `InfraError`, use
+  `map_err(AppError::from)` (or an equivalent that carries the error through) instead of
+  `map_err(|_| AppError::InternalServerError)`.
+- `InfraError` variants carry the source message as a payload (`NotFound(String)`,
+  `Conflict(String)`, `InternalServerError(String)`); `map_infra_error` and the `From`
+  impls must capture it, not discard it.
+- `AppError::Infra` carries the full detail; `AppError::into_response` is the central
+  error log — 5xx → `error!`, 4xx → `warn!` — so even errors propagated with a plain
+  `?` reach the log with full detail. Client responses stay generic; only the log gets
+  the detail.
+- Any surface that builds its own error response instead of `AppError::into_response`
+  (the OpenAI-compatible API via `OpenAiApiError::from`) MUST log the error itself at
+  the same levels (5xx → `error!`, 4xx → `warn!`) at the conversion point, where the
+  detail still exists.
+
+### Exit logging
+
+- Success: `info!(key = value, status = result.status())`.
+- Failure: `warn!(error = e.to_string(), status = result.status())`.
+- Async pipelines: the method that spawns the work logs `status = "started"` (NOT
+  `"success"` — success is only known when the pipeline finishes); the pipeline logs
+  its own terminal outcome (e.g. `completed` / `completed_with_errors` / `failed`).
+
+Example (service exit):
 ```rust
-use tracing::{info, instrument};
+use tracing::{info, instrument, warn};
 
 #[instrument(skip(self))]
 pub async fn delete_chat(&self, chat_id: &ChatId, user_id: &UserId) -> Result<(), AppError> {
     let result = /* ... */;
     match &result {
         Ok(()) => info!(status = result.status()),
-        Err(e) => info!(error = e.to_string(), status = result.status()),
+        Err(e) => warn!(error = e.to_string(), status = result.status()),
     }
     result
 }
 ```
 
-Structured fields instead of format strings — result data goes as `key = value` in the macro,
-not in the message string. The `status` field must always be the last field.
+### Exceptions (the only permitted deviations — a new one must be added here)
 
-## Repository & client logging
+1. `debug` tier in infra: repositories (`map_infra_error`, `map_json_error`) and clients
+   (qdrant, embedding, rerank, oidc, llm) log error detail at `debug` — the detail is also
+   carried upward via `InfraError`/`AppError` and re-logged at `warn` by the service or
+   the central logger. Enable with `RUST_LOG=debug` to see the call tree nested under
+   the service spans.
+2. Internal LLM trace in `llm_client` and the `run_scenario` round loop in
+   `ai_service` (`round_start`, `prompt_rendered`, `llm_call_start/finish`,
+   `round_finished`, `usage_grace_timeout`, usage drain, the `*_json` `trace!` lines,
+   and the round-complete `debug!(reason = …, status = "success")` lines) — `debug`.
+3. Routine auth success: `verify_or_refresh` logs valid/refreshed at `debug`
+   (per-request noise); auth failures stay at `warn`.
+4. `cleanup_expired` with `deleted = 0` — `debug` (nothing to report).
+5. Admin-middleware rejections (403) — `debug`.
+
+### Repository & client conventions (the `debug` tier)
 
 All public functions in `server/src/infra/repositories/*.rs` and public methods in
 `server/src/infra/clients/*.rs` get `#[instrument(level = "debug", skip(...))]`:
 
-- Debug level keeps `info` logs clean in production; enable with `RUST_LOG=debug`
-  (or a target filter) to see the call tree nested under the service spans.
 - Log errors at the point they are caught — no entry logging, no exit `status`
   logging (that rule is for services only). Use `debug!(error = ..., status = "failed")`.
 - Clients: inline `debug!` inside the `map_err` closure of each network call.
 - Repositories: route DB errors through `map_infra_error` (`infra/errors.rs`),
-  which logs and converts to `InfraError`.
+  which logs at `debug` and converts to `InfraError` with the message payload.
 - Skip `self` and `pool` always, plus any argument that is large, not `Debug`, or
   secret: byte blobs (`&[u8]`, `Vec<f32>`), content payloads (`NewMessageDb`,
   `DocumentChunk`, `CreateDocument`), `SecretBox`, tokens/codes, `metadata: &Value`.
@@ -505,8 +582,17 @@ AiService.stream_new / stream_continue → mpsc channel → tokio::spawn run_sce
                   ├─ ToolCalls → execute tools → next iteration
                   ├─ Stop → send LlmCallFinish → return
                   └─ Err → send Error → return
-  └─ append Round { message, sources, hidden, usage } → insert_round (incremental)
+   └─ append Round { message, sources, hidden, usage } → insert_round (incremental)
 ```
+
+The spawned task runs under the caller's span (propagated via `Span::current()` +
+`.instrument`), so every service call inside the pipeline keeps its `chat_id`/`scenario_id`
+context. Failures inside the spawned task are logged at `warn` (the `spawn_scenario` closure
+logs a `run_scenario` error with full detail; a round that produced no final message logs
+`status = "failed"` before the scenario is marked `Failed`). A finished run logs a summary
+with `rounds`, `tool_errors` and `duration`: `status = "completed"` (info) or
+`"completed_with_errors"` (warn — the LLM answered with a failed tool, a degraded run).
+The `stream` method logs `status = "started"` at spawn time, never `"success"`.
 
 ## KB indexes & search filters
 
