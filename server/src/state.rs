@@ -4,6 +4,7 @@ use crate::infra::clients::qdrant_client::QdrantClient;
 use crate::infra::clients::rerank_client::RerankClient;
 use crate::services::ai_service::AiService;
 use crate::services::auth_service::AuthService;
+use crate::services::banner_service::BannerService;
 use crate::services::chat_service::ChatService;
 use crate::services::chunking_service::ChunkingService;
 use crate::services::knowledge_service::KnowledgeService;
@@ -15,6 +16,7 @@ use crate::services::vote_service::VoteService;
 #[derive(Clone)]
 pub struct AppState {
     pub config: &'static Config,
+    pub banner_service: BannerService,
     pub chat_service: ChatService,
     pub scenario_service: ScenarioService,
     pub vote_service: VoteService,

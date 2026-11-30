@@ -1,3 +1,23 @@
+// @generated automatically by Diesel CLI.
+
+diesel::table! {
+    banners (id) {
+        id -> Uuid,
+        kind -> Text,
+        title -> Text,
+        body -> Text,
+        link -> Nullable<Text>,
+        link_title -> Nullable<Text>,
+        icon -> Nullable<Text>,
+        sticky -> Bool,
+        duration -> Nullable<Int4>,
+        starts_at -> Nullable<Timestamptz>,
+        ends_at -> Nullable<Timestamptz>,
+        created_at -> Timestamptz,
+        updated_at -> Timestamptz,
+    }
+}
+
 diesel::table! {
     chats (id) {
         id -> Uuid,
@@ -9,79 +29,9 @@ diesel::table! {
 }
 
 diesel::table! {
-    scenarios (id) {
-        id -> Uuid,
-        chat_id -> Uuid,
-        #[max_length = 255]
-        name -> Varchar,
-        #[max_length = 20]
-        status -> Varchar,
-        token_usage -> Nullable<Json>,
-        created_at -> Timestamptz,
-        updated_at -> Timestamptz,
-    }
-}
-
-diesel::table! {
-    rounds (id) {
-        id -> Uuid,
-        scenario_id -> Uuid,
-        idx -> Int4,
-        message -> Json,
-        sources -> Json,
-        hidden -> Bool,
-        token_usage -> Nullable<Json>,
-        created_at -> Timestamptz,
-    }
-}
-
-diesel::table! {
-    votes (chat_id, scenario_id) {
-        chat_id -> Uuid,
-        scenario_id -> Uuid,
-        is_upvoted -> Bool,
-        created_at -> Timestamptz,
-    }
-}
-
-diesel::table! {
-    users (id) {
-        id -> Uuid,
-        sso_id -> Text,
-        sso_provider -> Text,
-        name -> Nullable<Text>,
-        username -> Text,
-        email -> Nullable<Text>,
-        avatar_url -> Nullable<Text>,
-        admin -> Bool,
-        created_at -> Timestamptz,
-    }
-}
-
-diesel::table! {
-    sessions (id) {
-        id -> Uuid,
-        user_id -> Uuid,
-        provider_sid -> Text,
-        access_token -> Binary,
-        refresh_token -> Binary,
-        created_at -> Timestamptz,
-        expires_at -> Timestamptz,
-    }
-}
-
-diesel::table! {
-    knowledge_bases (id) {
-        id -> Uuid,
-        name -> Text,
-        description -> Text,
-        public -> Bool,
-        metadata -> Json,
-        language -> Nullable<Text>,
-        indexes -> Nullable<Json>,
-        acl -> Bool,
-        created_at -> Timestamptz,
-        updated_at -> Timestamptz,
+    document_data (document_id) {
+        document_id -> Text,
+        data -> Bytea,
     }
 }
 
@@ -100,28 +50,97 @@ diesel::table! {
 }
 
 diesel::table! {
-    document_data (document_id) {
-        document_id -> Text,
-        data -> Binary,
+    knowledge_bases (id) {
+        id -> Uuid,
+        name -> Text,
+        description -> Text,
+        public -> Bool,
+        metadata -> Json,
+        language -> Nullable<Text>,
+        created_at -> Timestamptz,
+        updated_at -> Timestamptz,
+        indexes -> Nullable<Json>,
+        acl -> Bool,
     }
 }
 
-diesel::joinable!(scenarios -> chats (chat_id));
+diesel::table! {
+    rounds (id) {
+        id -> Uuid,
+        scenario_id -> Uuid,
+        idx -> Int4,
+        message -> Json,
+        sources -> Json,
+        hidden -> Bool,
+        created_at -> Timestamptz,
+        token_usage -> Nullable<Json>,
+    }
+}
+
+diesel::table! {
+    scenarios (id) {
+        id -> Uuid,
+        chat_id -> Uuid,
+        name -> Varchar,
+        #[max_length = 20]
+        status -> Varchar,
+        created_at -> Timestamptz,
+        updated_at -> Timestamptz,
+        token_usage -> Nullable<Json>,
+    }
+}
+
+diesel::table! {
+    sessions (id) {
+        id -> Uuid,
+        user_id -> Uuid,
+        provider_sid -> Text,
+        access_token -> Bytea,
+        refresh_token -> Bytea,
+        created_at -> Timestamptz,
+        expires_at -> Timestamptz,
+    }
+}
+
+diesel::table! {
+    users (id) {
+        id -> Uuid,
+        sso_id -> Text,
+        sso_provider -> Text,
+        name -> Nullable<Text>,
+        username -> Text,
+        email -> Nullable<Text>,
+        avatar_url -> Nullable<Text>,
+        admin -> Bool,
+        created_at -> Timestamptz,
+    }
+}
+
+diesel::table! {
+    votes (chat_id, scenario_id) {
+        chat_id -> Uuid,
+        scenario_id -> Uuid,
+        is_upvoted -> Bool,
+        created_at -> Timestamptz,
+    }
+}
+
+diesel::joinable!(document_data -> documents (document_id));
+diesel::joinable!(documents -> knowledge_bases (kb_id));
 diesel::joinable!(rounds -> scenarios (scenario_id));
+diesel::joinable!(scenarios -> chats (chat_id));
+diesel::joinable!(sessions -> users (user_id));
 diesel::joinable!(votes -> chats (chat_id));
 diesel::joinable!(votes -> scenarios (scenario_id));
-diesel::joinable!(sessions -> users (user_id));
-diesel::joinable!(documents -> knowledge_bases (kb_id));
-diesel::joinable!(document_data -> documents (document_id));
 
 diesel::allow_tables_to_appear_in_same_query!(
     chats,
-    scenarios,
-    rounds,
-    votes,
-    users,
-    sessions,
-    knowledge_bases,
-    documents,
     document_data,
+    documents,
+    knowledge_bases,
+    rounds,
+    scenarios,
+    sessions,
+    users,
+    votes,
 );

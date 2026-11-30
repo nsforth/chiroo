@@ -18,7 +18,8 @@ if (!user.value?.admin) {
 const sidebarOpen = ref(false)
 
 const navItems = computed(() => [
-  { label: t('admin.nav.votes'), to: '/admin', icon: 'i-lucide-thumbs-up' }
+  { label: t('admin.nav.votes'), to: '/admin', icon: 'i-lucide-thumbs-up' },
+  { label: t('admin.nav.banners'), to: '/admin/banners', icon: 'i-lucide-megaphone' }
 ])
 </script>
 

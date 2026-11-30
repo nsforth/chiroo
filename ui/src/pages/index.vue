@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, onMounted, onScopeDispose } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useStorage } from '@vueuse/core'
@@ -8,7 +8,9 @@ import { useChats } from '../composables/useChats'
 import { useChatDraft } from '../composables/useChatDraft'
 import { useCsrf } from '../composables/useCsrf'
 import { useUserSession } from '../composables/useUserSession'
+import { useModalBanners } from '../composables/useBanners'
 import Navbar from '../components/Navbar.vue'
+import BannerModal from '../components/BannerModal.vue'
 import { useBranding } from '../composables/useBranding'
 import { chatListItemSchema } from '../types/chats'
 
@@ -23,6 +25,43 @@ const { t } = useI18n()
 const { input, submit, commit, restore } = useChatDraft('draft.new-chat')
 const loading = ref(false)
 const router = useRouter()
+
+const { load, modals, markRead, markModalShown } = useModalBanners()
+const bannerModal = useOverlay().create(BannerModal)
+const modalChainBusy = ref(false)
+let closedByUnmount = false
+
+// overlays are rendered globally by UApp — close explicitly when leaving the page
+onScopeDispose(() => {
+  closedByUnmount = true
+  bannerModal.close()
+})
+
+async function showNextBannerModal() {
+  const banner = modals.value[0]
+  if (!banner || closedByUnmount) return
+  markModalShown(banner.id)
+  const dontShowAgain = await bannerModal.open({ banner }).result
+  if (closedByUnmount) return
+  if (dontShowAgain) markRead(banner.id)
+  await showNextBannerModal()
+}
+
+async function showBannerModals() {
+  if (modalChainBusy.value) return
+  modalChainBusy.value = true
+  try {
+    await load()
+    if (modals.value.length === 0) return
+    await showNextBannerModal()
+  } finally {
+    modalChainBusy.value = false
+  }
+}
+
+onMounted(() => {
+  void showBannerModals()
+})
 
 const greeting = computed(() => {
   const hour = new Date().getHours()

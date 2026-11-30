@@ -1,4 +1,5 @@
 pub mod auth_user;
+pub mod banner;
 pub mod chat;
 pub mod document;
 pub mod document_chunk;

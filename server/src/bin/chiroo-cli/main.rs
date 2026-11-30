@@ -1,4 +1,5 @@
 mod api;
+mod banner;
 mod cli;
 mod doc;
 mod kb;
@@ -23,6 +24,7 @@ async fn main() -> anyhow::Result<()> {
         Command::Doc { command } => doc::run(&api, command).await?,
         Command::SyncKb { command } => sync_kb::run(&api, command).await?,
         Command::User { command } => user::run(&api, command).await?,
+        Command::Banner { command } => banner::run(&api, command).await?,
     }
 
     Ok(())

@@ -1,5 +1,6 @@
 pub mod ai_service;
 pub mod auth_service;
+pub mod banner_service;
 pub mod chat_service;
 pub mod chunking_service;
 pub mod knowledge_service;

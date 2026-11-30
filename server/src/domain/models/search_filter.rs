@@ -186,7 +186,7 @@ impl SearchFilter {
                     let ok = condition
                         .value
                         .as_str()
-                        .is_some_and(|s| chrono::DateTime::parse_from_rfc3339(s).is_ok());
+                        .is_some_and(|s| crate::utils::parse_rfc3339(field, s).is_ok());
                     if !ok {
                         return Err(AppError::BadRequest(format!(
                             "filter field \"{}\": value is not a valid RFC 3339 datetime",

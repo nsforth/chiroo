@@ -1,5 +1,9 @@
+use crate::handlers::admin::banners::{
+    create_banner, delete_banner, list_banners as list_admin_banners, update_banner,
+};
 use crate::handlers::admin::votes::list_votes;
 use crate::handlers::auth::{login, oidc_callback};
+use crate::handlers::banners::list_banners;
 use crate::handlers::branding::{get_branding, get_branding_asset};
 use crate::handlers::chats::{
     create_chat, delete_chat, get_chat, get_chats, get_votes, send_message, update_title,
@@ -18,7 +22,7 @@ use axum::{
     http::StatusCode,
     middleware,
     response::IntoResponse,
-    routing::{delete, get, patch, post},
+    routing::{delete, get, patch, post, put},
     Router,
 };
 use tower_http::trace::TraceLayer;
@@ -35,17 +39,21 @@ pub fn app_router(state: AppState) -> Router {
     let chat_router = chat_router();
     let kb_router = kb_router();
 
-    let admin_router =
-        Router::new()
-            .route("/votes", get(list_votes))
-            .route_layer(middleware::from_fn_with_state(
-                state.clone(),
-                admin_middleware,
-            ));
+    let admin_router = Router::new()
+        .route("/votes", get(list_votes))
+        .route("/banners", get(list_admin_banners))
+        .route("/banners", post(create_banner))
+        .route("/banners/{id}", put(update_banner))
+        .route("/banners/{id}", delete(delete_banner))
+        .route_layer(middleware::from_fn_with_state(
+            state.clone(),
+            admin_middleware,
+        ));
 
     let protected = Router::new()
         .route("/api/session", get(get_session))
         .route("/api/models", get(list_models))
+        .route("/api/banners", get(list_banners))
         .route("/api/scenarios/{id}/icon", get(get_scenario_icon))
         .nest("/api/chats", chat_router)
         .nest("/api/kb", kb_router)

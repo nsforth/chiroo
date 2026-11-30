@@ -156,6 +156,22 @@ clear error naming the field and expected type.
 
 ## Bugs
 
+### Knowledge base delete: 204 instead of 404 for a missing KB
+
+`knowledge_base_repository::delete` discards the rowcount and always returns `Ok(true)`, so the
+`not_found` branch in `knowledge_service::delete_kb` is dead code: deleting a nonexistent KB
+returns 204 instead of 404. Fix the same way as `banner_repository::delete`: return the
+rowcount (`Ok(deleted > 0)`); the service's existing `!result?` → `NotFound` conversion then
+works as intended.
+
+### Knowledge base: `panic!` on corrupt `indexes`
+
+`knowledge_base_repository.rs` `impl Into<KnowledgeBase> for KnowledgeBaseDb` panics on an
+unparseable `indexes` JSON (`panic!("corrupt indexes for knowledge base …")`). Same anti-pattern
+as the banner one (now fixed via `TryFrom` → `InfraError::InternalServerError` → 500). Convert
+to a fallible `TryFrom` (or reuse the `parse_json` → `InfraError` pattern) so a corrupted row
+degrades to a 500 instead of panicking the task.
+
 ## Tech Debt
 
 ### LLM round: validate non-empty system prompt
@@ -234,6 +250,27 @@ Chat input drafts are stored per chat (`useChatDraft`, keys `draft.new-chat` and
 sent (and keys of deleted chats) linger in localStorage. Add a light cleanup (e.g. prune
 keys whose chat id is no longer in the chat list, or keep the last N drafts by write
 time). Deferred — implement only if accumulation becomes noticeable.
+
+### `/auth/error`: path comparisons scattered in the default layout
+
+`ui/src/layouts/default.vue` hard-codes `route.path === '/auth/error'` in 4 places (the 30 s toast
+interval, the route-change watcher, the mount-time init, and a template `v-if` that renders a bare
+centered page instead of the dashboard). The guards keep the layout's API calls (session/chats/
+banners) off the error page: on it, every 401 triggers `loginAndRedirect` → a failing
+`POST /api/auth/login` → full reload to `/auth/error` → more 401s — an infinite reload loop.
+
+Proposed fix: take the page out of the default layout instead of special-casing it — a dedicated
+`blank` layout (more standalone pages are expected to fall into this category: invite, offline,
+...). `vite-plugin-vue-layouts` supports per-page layouts via a `<route lang="ts">` block
+(`layout: 'blank'`), verified in the plugin source.
+- `src/layouts/blank.vue` (new): the `min-h-screen flex items-center justify-center` wrapper around
+  `<RouterView />`, moved out of `default.vue`.
+- `pages/auth/error.vue`: add a `<route lang="ts">` block with `layout: 'blank'`.
+- `default.vue`: drop all 4 `route.path === '/auth/error'` checks (init/interval/watchers become
+  unconditional; the dashboard becomes the template root).
+- Add a `vue-router` `RouteMeta` augmentation (`layout?: string`) so the `<route>` block type-checks.
+- Bonus: navigating to the error page unmounts the default layout, disposing the interval and
+  watchers automatically.
 
 ---
 

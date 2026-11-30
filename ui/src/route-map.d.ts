@@ -44,6 +44,13 @@ declare module 'vue-router/auto-routes' {
       Record<never, never>,
       | never
     >,
+    '/admin/banners': RouteRecordInfo<
+      '/admin/banners',
+      '/admin/banners',
+      Record<never, never>,
+      Record<never, never>,
+      | never
+    >,
     '/auth/error': RouteRecordInfo<
       '/auth/error',
       '/auth/error',
@@ -80,6 +87,12 @@ declare module 'vue-router/auto-routes' {
     'src/pages/admin/index.vue': {
       routes:
         | '/admin/'
+      views:
+        | never
+    }
+    'src/pages/admin/banners.vue': {
+      routes:
+        | '/admin/banners'
       views:
         | never
     }

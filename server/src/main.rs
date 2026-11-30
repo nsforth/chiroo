@@ -18,6 +18,7 @@ use chiroo_server::routes::app_router;
 use chiroo_server::routes_internal::internal_api_router;
 use chiroo_server::services::ai_service::AiService;
 use chiroo_server::services::auth_service::AuthService;
+use chiroo_server::services::banner_service::BannerService;
 use chiroo_server::services::chat_service::ChatService;
 use chiroo_server::services::chunking_service::ChunkingService;
 use chiroo_server::services::knowledge_service::KnowledgeService;
@@ -175,6 +176,7 @@ fn build_state(app_config: &'static Config, pool: Pool) -> AppState {
     );
 
     AppState {
+        banner_service: BannerService::new(pool.clone()),
         chat_service: ChatService::new(pool.clone(), scenario_service.clone()),
         scenario_service,
         vote_service: VoteService::new(pool.clone()),

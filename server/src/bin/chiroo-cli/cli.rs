@@ -1,5 +1,6 @@
 use clap::{Parser, Subcommand};
 
+use crate::banner::BannerCommand;
 use crate::doc::DocCommand;
 use crate::kb::KbCommand;
 use crate::sync_kb::SyncKbCommand;
@@ -43,5 +44,10 @@ pub(crate) enum Command {
     User {
         #[command(subcommand)]
         command: UserCommand,
+    },
+    /// Banner operations
+    Banner {
+        #[command(subcommand)]
+        command: BannerCommand,
     },
 }

@@ -2,10 +2,13 @@
 import { ref, computed, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
+import { useIntervalFn } from '@vueuse/core'
 import type { DropdownMenuItem } from '@nuxt/ui'
 import { useChats } from '../composables/useChats'
 import { useUserSession } from '../composables/useUserSession'
 import { useChatActions } from '../composables/useChatActions'
+import { useToastBanners } from '../composables/useBanners'
+import { bannerToastOptions } from '../utils/bannerToast'
 
 const router = useRouter()
 const route = useRoute()
@@ -14,9 +17,30 @@ const { t } = useI18n()
 const { loggedIn, fetchSession } = useUserSession()
 const { groups, fetchChats } = useChats()
 const { renameChat, deleteChat } = useChatActions()
+const { load, toasts, markRead, isToastShown, markToastShown } = useToastBanners()
+
+async function showNewToasts() {
+  await load()
+  for (const banner of toasts.value) {
+    if (isToastShown(banner.id)) continue
+    markToastShown(banner.id)
+    toast.add(bannerToastOptions(banner, markRead))
+  }
+}
+
+useIntervalFn(() => {
+  if (route.path === '/auth/error') return
+  void showNewToasts()
+}, 30_000)
+
+watch(() => route.fullPath, () => {
+  if (route.path === '/auth/error') return
+  void showNewToasts()
+})
 
 if (route.path !== '/auth/error') {
   await fetchSession()
+  void showNewToasts()
   try {
     await fetchChats()
   } catch {

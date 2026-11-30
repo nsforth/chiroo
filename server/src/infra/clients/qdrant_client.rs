@@ -686,12 +686,11 @@ fn range_field_condition(
             }
         },
         IndexType::Datetime => {
-            let parsed = chrono::DateTime::parse_from_rfc3339(
-                value
-                    .as_str()
-                    .expect("validated as an RFC 3339 datetime string"),
-            )
-            .expect("validated as an RFC 3339 datetime");
+            let raw = value
+                .as_str()
+                .expect("validated as an RFC 3339 datetime string");
+            let parsed = crate::utils::parse_rfc3339("datetime", raw)
+                .expect("validated as an RFC 3339 datetime");
             let timestamp = Timestamp {
                 seconds: parsed.timestamp(),
                 nanos: parsed.timestamp_subsec_nanos() as i32,
@@ -1393,7 +1392,7 @@ mod tests {
 
         let updated_at = &field_conditions[4];
         let dt =
-            chrono::DateTime::parse_from_rfc3339("2026-01-01T00:00:00Z").expect("valid RFC 3339");
+            crate::utils::parse_rfc3339("test", "2026-01-01T00:00:00Z").expect("valid RFC 3339");
         assert_eq!(
             updated_at.datetime_range,
             Some(DatetimeRange {

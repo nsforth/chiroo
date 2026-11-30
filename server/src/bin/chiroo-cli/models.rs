@@ -87,6 +87,50 @@ pub(crate) struct UpdateUserRequest {
     pub(crate) admin: bool,
 }
 
+#[derive(Debug, Deserialize, Serialize)]
+pub(crate) struct Banner {
+    pub(crate) id: String,
+    pub(crate) kind: String,
+    pub(crate) title: String,
+    pub(crate) body: String,
+    #[serde(default)]
+    pub(crate) link: Option<String>,
+    #[serde(default, rename = "linkTitle")]
+    pub(crate) link_title: Option<String>,
+    #[serde(default)]
+    pub(crate) icon: Option<String>,
+    pub(crate) sticky: bool,
+    #[serde(default)]
+    pub(crate) duration: Option<i64>,
+    #[serde(rename = "startsAt", default)]
+    pub(crate) starts_at: Option<String>,
+    #[serde(rename = "endsAt", default)]
+    pub(crate) ends_at: Option<String>,
+    #[serde(default)]
+    pub(crate) active: bool,
+    #[serde(rename = "createdAt")]
+    pub(crate) created_at: String,
+    #[serde(rename = "updatedAt")]
+    pub(crate) updated_at: String,
+}
+
+#[derive(Debug, Serialize)]
+pub(crate) struct BannerRequest {
+    pub(crate) kind: String,
+    pub(crate) title: String,
+    pub(crate) body: String,
+    pub(crate) link: Option<String>,
+    #[serde(rename = "linkTitle")]
+    pub(crate) link_title: Option<String>,
+    pub(crate) icon: Option<String>,
+    pub(crate) sticky: bool,
+    pub(crate) duration: Option<i64>,
+    #[serde(rename = "startsAt")]
+    pub(crate) starts_at: Option<String>,
+    #[serde(rename = "endsAt")]
+    pub(crate) ends_at: Option<String>,
+}
+
 #[derive(Debug, Serialize)]
 pub(crate) struct CreateUserRequest {
     #[serde(rename = "ssoId")]

@@ -5,6 +5,9 @@ use axum::{
     Router,
 };
 
+use crate::handlers::internal::banners::{
+    create_banner, delete_banner, get_banner, list_banners, update_banner,
+};
 use crate::handlers::internal::documents::{
     create_document, delete_document, get_document, get_document_data, list_document_versions,
     list_documents, reindex_document, update_document, update_document_metadata,
@@ -42,7 +45,15 @@ pub fn internal_api_router(state: AppState) -> Router {
         .route("/{id}", patch(update_user_admin))
         .route("/{id}", delete(delete_user));
 
+    let banner_router = Router::new()
+        .route("/", post(create_banner))
+        .route("/", get(list_banners))
+        .route("/{id}", get(get_banner))
+        .route("/{id}", put(update_banner))
+        .route("/{id}", delete(delete_banner));
+
     Router::new()
+        .nest("/internal/api/banners", banner_router)
         .nest("/internal/api/knowledge-bases", kb_router)
         .nest("/internal/api/documents", doc_router)
         .nest("/internal/api/users", user_router)

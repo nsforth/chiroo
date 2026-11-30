@@ -7,8 +7,8 @@ info:
     `http://localhost:3001`, `internal_api.host`/`internal_api.port`).
 
     No authentication — the port is intended to be bound to the loopback
-    interface and used by operators and `chiroo-cli` (knowledge base and
-    document management, service users).
+    interface and used by operators and `chiroo-cli` (banner, knowledge base
+    and document management, service users).
 
     Conventions: mixed casing (camelCase in most response fields, snake_case
     in document query params/form fields), dates are RFC 3339 strings,
@@ -20,6 +20,8 @@ servers:
   - url: http://localhost:3001
 
 tags:
+  - name: banners
+    description: Banner management
   - name: knowledge-bases
     description: KB management
   - name: documents
@@ -558,6 +560,109 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
+  /internal/api/banners:
+    get:
+      tags: [banners]
+      operationId: listBanners
+      summary: List banners
+      responses:
+        "200":
+          description: Banners
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/BannerResponse"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    post:
+      tags: [banners]
+      operationId: createBanner
+      summary: Create a banner
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BannerRequest"
+      responses:
+        "201":
+          description: Created banner
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BannerResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /internal/api/banners/{id}:
+    get:
+      tags: [banners]
+      operationId: getBanner
+      summary: Get a banner
+      parameters:
+        - $ref: "#/components/parameters/BannerId"
+      responses:
+        "200":
+          description: Banner
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BannerResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    put:
+      tags: [banners]
+      operationId: updateBanner
+      summary: Update a banner (full replace)
+      description: >
+        Full replace semantics: omitting `icon`, `duration`, `startsAt` or
+        `endsAt` (or passing `null`) resets it to null; omitting `sticky`
+        resets it to its default `false`.
+      parameters:
+        - $ref: "#/components/parameters/BannerId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BannerRequest"
+      responses:
+        "200":
+          description: Updated banner
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BannerResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    delete:
+      tags: [banners]
+      operationId: deleteBanner
+      summary: Delete a banner
+      parameters:
+        - $ref: "#/components/parameters/BannerId"
+      responses:
+        "204":
+          description: Deleted
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
 components:
   parameters:
     KbId:
@@ -575,6 +680,13 @@ components:
         type: string
       description: External document id (client-defined, not a UUID)
     UserId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    BannerId:
       name: id
       in: path
       required: true
@@ -839,5 +951,100 @@ components:
         admin:
           type: boolean
         createdAt:
+          type: string
+          description: RFC 3339
+
+    # ── Banners ─────────────────────────────────────────────────────────────
+    BannerRequest:
+      type: object
+      required: [kind, title, body]
+      properties:
+        kind:
+          type: string
+          enum: [toast, modal]
+        title:
+          type: string
+        body:
+          type: string
+        link:
+          type: string
+          format: uri
+          nullable: true
+          description: Toast link URL, http or https (null = no link; only for toast banners)
+        linkTitle:
+          type: string
+          nullable: true
+          description: Label for the toast link button (required when link is set; only for toast banners)
+        icon:
+          type: string
+          enum: [info, warning, error]
+          nullable: true
+          default: null
+          description: Icon to display (null = none)
+        sticky:
+          type: boolean
+          default: false
+        duration:
+          type: integer
+          format: int64
+          nullable: true
+          description: Auto-dismiss duration in seconds (null = never auto-dismiss)
+        startsAt:
+          type: string
+          nullable: true
+          description: RFC 3339; display window start (null = no start constraint)
+        endsAt:
+          type: string
+          nullable: true
+          description: RFC 3339; display window end (null = no end constraint)
+    BannerResponse:
+      type: object
+      required:
+        [id, kind, title, body, link, linkTitle, icon, sticky, duration, startsAt, endsAt, active, createdAt, updatedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum: [toast, modal]
+        title:
+          type: string
+        body:
+          type: string
+        link:
+          type: string
+          format: uri
+          nullable: true
+          description: Toast link URL, http or https (null = no link)
+        linkTitle:
+          type: string
+          nullable: true
+          description: Label for the toast link button (null = no link)
+        icon:
+          type: string
+          enum: [info, warning, error]
+          nullable: true
+        sticky:
+          type: boolean
+        duration:
+          type: integer
+          format: int64
+          nullable: true
+        startsAt:
+          type: string
+          nullable: true
+          description: RFC 3339
+        endsAt:
+          type: string
+          nullable: true
+          description: RFC 3339
+        active:
+          type: boolean
+          description: Whether the banner is active right now (checked against the server clock)
+        createdAt:
+          type: string
+          description: RFC 3339
+        updatedAt:
           type: string
           description: RFC 3339

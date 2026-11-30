@@ -45,6 +45,8 @@ tags:
     description: Chats, messages, streaming, votes
   - name: knowledge-bases
     description: Public KB browsing and search
+  - name: banners
+    description: Banners (toasts and modals shown to users)
   - name: admin
     description: Admin-only endpoints
   - name: openai
@@ -676,6 +678,129 @@ paths:
         "404":
           $ref: "#/components/responses/TextPlainNotFound"
 
+  /api/banners:
+    get:
+      tags: [banners]
+      operationId: listBanners
+      summary: List all banners
+      description: >
+        Returns all banners, active and inactive. The `active` flag is
+        computed server-side from the `startsAt`/`endsAt` window; the
+        frontend filters by `active` itself.
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Banners
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BannersResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /api/admin/banners:
+    get:
+      tags: [banners, admin]
+      operationId: listAllBanners
+      summary: List all banners (admin only)
+      description: Same response shape as `GET /api/banners`. Returns 403 for non-admin users.
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Banners
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BannersResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    post:
+      tags: [banners, admin]
+      operationId: createBanner
+      summary: Create a banner (admin only)
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BannerRequest"
+      responses:
+        "201":
+          description: Created banner
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BannerResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /api/admin/banners/{id}:
+    put:
+      tags: [banners, admin]
+      operationId: updateBanner
+      summary: Update a banner (admin only)
+      description: Full replace of the mutable banner fields.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/BannerId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BannerRequest"
+      responses:
+        "200":
+          description: Updated banner
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BannerResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      tags: [banners, admin]
+      operationId: deleteBanner
+      summary: Delete a banner (admin only)
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/BannerId"
+      responses:
+        "204":
+          description: Deleted
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
   /api/admin/votes:
     get:
       tags: [admin]
@@ -851,6 +976,14 @@ components:
         type: string
         format: uuid
       description: Knowledge base id
+    BannerId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: Banner id
     BrandingAssetKind:
       name: kind
       in: path
@@ -1807,6 +1940,107 @@ components:
         query:
           type: string
           description: The query that yielded this chunk's max score
+
+    # ── Banners ───────────────────────────────────────────────────────────
+    BannerResponse:
+      type: object
+      required: [id, kind, title, body, sticky, active, createdAt, updatedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum: [toast, modal]
+        title:
+          type: string
+        body:
+          type: string
+        link:
+          type: string
+          format: uri
+          nullable: true
+          description: Toast link URL, http or https (null = no link)
+        linkTitle:
+          type: string
+          nullable: true
+          description: Label for the toast link button (null = no link)
+        icon:
+          type: string
+          enum: [info, warning, error]
+          nullable: true
+        sticky:
+          type: boolean
+        duration:
+          type: integer
+          format: int64
+          nullable: true
+          description: Toast auto-dismiss duration in seconds
+        startsAt:
+          type: string
+          description: RFC 3339; the banner is inactive before this moment (null = no lower bound)
+        endsAt:
+          type: string
+          description: RFC 3339; the banner is inactive at/after this moment (null = no upper bound)
+        active:
+          type: boolean
+          description: >
+            Computed server-side: true when the current time is within the
+            half-open [startsAt, endsAt) window (a null bound is unbounded).
+        createdAt:
+          type: string
+          description: RFC 3339
+        updatedAt:
+          type: string
+          description: RFC 3339
+    BannersResponse:
+      type: object
+      required: [banners]
+      properties:
+        banners:
+          type: array
+          items:
+            $ref: "#/components/schemas/BannerResponse"
+    BannerRequest:
+      type: object
+      required: [kind, title, body]
+      properties:
+        kind:
+          type: string
+          enum: [toast, modal]
+        title:
+          type: string
+          description: Must not be empty (or whitespace only)
+        body:
+          type: string
+          description: Must not be empty for modal banners (toast may have an empty body)
+        link:
+          type: string
+          format: uri
+          nullable: true
+          description: Toast link URL, http or https (null = no link; only for toast banners)
+        linkTitle:
+          type: string
+          nullable: true
+          description: Label for the toast link button (required when link is set; only for toast banners)
+        icon:
+          type: string
+          enum: [info, warning, error]
+          nullable: true
+        sticky:
+          type: boolean
+          default: false
+        duration:
+          type: integer
+          format: int64
+          nullable: true
+          description: Toast auto-dismiss duration in seconds (must be >= 0)
+        startsAt:
+          type: string
+          description: RFC 3339 (null = no lower bound)
+        endsAt:
+          type: string
+          description: RFC 3339 (null = no upper bound; must be >= startsAt when both are set)
 
     # ── OpenAI-compatible ─────────────────────────────────────────────────
     OpenAiModelObject:

@@ -1,3 +1,4 @@
+pub mod banner_repository;
 pub mod chat_repository;
 pub mod document_repository;
 pub mod knowledge_base_repository;

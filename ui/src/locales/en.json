@@ -88,6 +88,10 @@
     "chatDeleted": "Chat deleted",
     "chatDeletedDesc": "Your chat has been deleted"
   },
+  "banners": {
+    "dontShowAgain": "Don't show again",
+    "ok": "OK"
+  },
   "notifications": {
     "bell": "Enable answer notifications",
     "answerReady": "The answer is ready",
@@ -112,7 +116,53 @@
   "admin": {
     "title": "Admin panel",
     "nav": {
-      "votes": "Votes"
+      "votes": "Votes",
+      "banners": "Banners"
+    },
+    "banners": {
+      "colTitle": "Title",
+      "colKind": "Kind",
+      "colIcon": "Icon",
+      "colWindow": "Window",
+      "colActions": "Actions",
+      "empty": "No banners yet",
+      "new": "New banner",
+      "edit": "Edit banner",
+      "test": "Show banner",
+      "title": "Title",
+      "kind": "Kind",
+      "toast": "Toast",
+      "modal": "Modal",
+      "body": "Body",
+      "bodyHintToast": "Plain text.",
+      "bodyHintModal": "The body supports Markdown.",
+      "link": "Link",
+      "linkLabel": "Link label",
+      "linkLabelRequired": "Label is required when a link is set",
+      "linkInvalid": "Link must be a valid http(s) URL",
+      "icon": "Icon",
+      "info": "Info",
+      "warning": "Warning",
+      "error": "Error",
+      "sticky": "Unclosable",
+      "duration": "Duration",
+      "durationHint": "Seconds. Leave empty to never auto-dismiss.",
+      "startsAt": "Starts at",
+      "endsAt": "Ends at",
+      "noLimit": "No limit",
+      "titleRequired": "Title is required",
+      "bodyRequired": "Body is required",
+      "durationInvalid": "Duration must be a positive number of seconds",
+      "deleteConfirm": {
+        "title": "Delete banner",
+        "desc": "Are you sure you want to delete this banner? This cannot be undone."
+      },
+      "created": "Banner created",
+      "saved": "Banner saved",
+      "deleted": "Banner deleted",
+      "saveError": "Failed to save the banner",
+      "deleteError": "Failed to delete the banner",
+      "loadError": "Failed to load banners"
     },
     "votes": {
       "colUser": "User",

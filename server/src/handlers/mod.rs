@@ -5,6 +5,7 @@ use crate::config::StaticAsset;
 
 pub mod admin;
 pub mod auth;
+pub mod banners;
 pub mod branding;
 pub mod chats;
 pub mod internal;
