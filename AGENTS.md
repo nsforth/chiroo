@@ -363,8 +363,10 @@ pub async fn delete_chat(&self, chat_id: &ChatId, user_id: &UserId) -> Result<()
    (per-request noise); auth failures stay at `warn`.
 4. `cleanup_expired` with `deleted = 0` — `debug` (nothing to report).
 5. Admin-middleware rejections (403) — `debug`.
-6. `BannerService::list_all` success — `debug` (the public list is polled by the frontend
-   every 30 s; the failure path stays `warn`).
+ 6. `BannerService::list_all` success — `debug` (the public list is polled by the frontend
+    every 30 s; the failure path stays `warn`).
+ 7. `SuggestionService::list_all` success — `debug` (the public list is loaded on home page
+    mount; the failure path stays `warn`).
 
 ### Repository & client conventions (the `debug` tier)
 

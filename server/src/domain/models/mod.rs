@@ -13,6 +13,7 @@ pub mod search_params;
 pub mod session;
 pub mod source;
 pub mod stream_event;
+pub mod suggestion;
 pub mod token_usage;
 pub mod tool;
 pub mod user;

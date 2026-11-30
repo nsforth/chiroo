@@ -1,6 +1,10 @@
 use crate::handlers::admin::banners::{
     create_banner, delete_banner, list_banners as list_admin_banners, update_banner,
 };
+use crate::handlers::admin::suggestions::{
+    create_suggestion, delete_suggestion, list_suggestions as list_admin_suggestions,
+    update_suggestion,
+};
 use crate::handlers::admin::votes::list_votes;
 use crate::handlers::auth::{login, oidc_callback};
 use crate::handlers::banners::list_banners;
@@ -14,6 +18,7 @@ use crate::handlers::localization::get_localizations;
 use crate::handlers::models::{get_scenario_icon, list_models};
 use crate::handlers::openai::openai_router;
 use crate::handlers::session::get_session;
+use crate::handlers::suggestions::list_suggestions;
 use crate::middleware::admin::admin_middleware;
 use crate::middleware::auth::{auth_middleware, openai_auth_middleware};
 use crate::middleware::csrf::csrf_middleware;
@@ -45,6 +50,10 @@ pub fn app_router(state: AppState) -> Router {
         .route("/banners", post(create_banner))
         .route("/banners/{id}", put(update_banner))
         .route("/banners/{id}", delete(delete_banner))
+        .route("/suggestions", get(list_admin_suggestions))
+        .route("/suggestions", post(create_suggestion))
+        .route("/suggestions/{id}", put(update_suggestion))
+        .route("/suggestions/{id}", delete(delete_suggestion))
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             admin_middleware,
@@ -54,6 +63,7 @@ pub fn app_router(state: AppState) -> Router {
         .route("/api/session", get(get_session))
         .route("/api/models", get(list_models))
         .route("/api/banners", get(list_banners))
+        .route("/api/suggestions", get(list_suggestions))
         .route("/api/scenarios/{id}/icon", get(get_scenario_icon))
         .nest("/api/chats", chat_router)
         .nest("/api/kb", kb_router)

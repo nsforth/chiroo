@@ -103,6 +103,21 @@ diesel::table! {
 }
 
 diesel::table! {
+    suggestions (id) {
+        id -> Uuid,
+        title -> Text,
+        scenario -> Text,
+        prompt -> Text,
+        explanation -> Text,
+        enabled -> Bool,
+        starts_at -> Nullable<Timestamptz>,
+        ends_at -> Nullable<Timestamptz>,
+        created_at -> Timestamptz,
+        updated_at -> Timestamptz,
+    }
+}
+
+diesel::table! {
     users (id) {
         id -> Uuid,
         sso_id -> Text,

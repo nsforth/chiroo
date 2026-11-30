@@ -14,6 +14,7 @@ pub mod localization;
 pub mod models;
 pub mod openai;
 pub mod session;
+pub mod suggestions;
 pub mod user;
 
 const ASSET_CACHE_CONTROL: &str = "public, max-age=86400";

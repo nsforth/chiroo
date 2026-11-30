@@ -25,6 +25,7 @@ use chiroo_server::services::knowledge_service::KnowledgeService;
 use chiroo_server::services::prompts::PromptRenderer;
 use chiroo_server::services::scenario_service::ScenarioService;
 use chiroo_server::services::search_service::SearchService;
+use chiroo_server::services::suggestion_service::SuggestionService;
 use chiroo_server::services::user_service::UserService;
 use chiroo_server::services::vote_service::VoteService;
 use chiroo_server::state::AppState;
@@ -111,7 +112,12 @@ fn build_state(app_config: &'static Config, pool: Pool) -> AppState {
         .clone()
         .start_background_jobs(app_config.oidc_config().cleanup_interval());
 
+    let banner_service = BannerService::new(pool.clone());
     let scenario_service = ScenarioService::new(pool.clone());
+
+    let chat_service = ChatService::new(pool.clone(), scenario_service.clone());
+
+    let vote_service = VoteService::new(pool.clone());
 
     let prompt_renderer = PromptRenderer::new("prompts").expect("Failed to load prompt templates");
     let localizations = chiroo_server::services::localization::load("assets/localizations")
@@ -162,6 +168,8 @@ fn build_state(app_config: &'static Config, pool: Pool) -> AppState {
         rerank_client.clone(),
     );
 
+    let suggestion_service = SuggestionService::new(pool.clone());
+
     let user_service = UserService::new(pool.clone());
 
     let ai_service = AiService::new(
@@ -176,15 +184,16 @@ fn build_state(app_config: &'static Config, pool: Pool) -> AppState {
     );
 
     AppState {
-        banner_service: BannerService::new(pool.clone()),
-        chat_service: ChatService::new(pool.clone(), scenario_service.clone()),
+        banner_service,
+        chat_service,
         scenario_service,
-        vote_service: VoteService::new(pool.clone()),
+        vote_service,
         ai_service,
         auth_service,
         user_service,
         knowledge_service,
         search_service,
+        suggestion_service,
         qdrant_client,
         embedding_client,
         rerank_client,

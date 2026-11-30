@@ -47,6 +47,8 @@ tags:
     description: Public KB browsing and search
   - name: banners
     description: Banners (toasts and modals shown to users)
+  - name: suggestions
+    description: Suggested prompts shown on the home page
   - name: admin
     description: Admin-only endpoints
   - name: openai
@@ -700,6 +702,28 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
 
+  /api/suggestions:
+    get:
+      tags: [suggestions]
+      operationId: listSuggestions
+      summary: List all suggestions
+      description: >
+        Returns all suggestions, active and inactive. The `active` flag is
+        computed server-side from the `enabled` flag and the
+        `startsAt`/`endsAt` window; the frontend filters by `active` itself.
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Suggestions
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuggestionsResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
   /api/admin/banners:
     get:
       tags: [banners, admin]
@@ -791,6 +815,107 @@ paths:
         - bearerAuth: []
       parameters:
         - $ref: "#/components/parameters/BannerId"
+      responses:
+        "204":
+          description: Deleted
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/admin/suggestions:
+    get:
+      tags: [suggestions, admin]
+      operationId: listAllSuggestions
+      summary: List all suggestions (admin only)
+      description: Same response shape as `GET /api/suggestions`. Returns 403 for non-admin users.
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Suggestions
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuggestionsResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    post:
+      tags: [suggestions, admin]
+      operationId: createSuggestion
+      summary: Create a suggestion (admin only)
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SuggestionRequest"
+      responses:
+        "201":
+          description: Created suggestion
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuggestionResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /api/admin/suggestions/{id}:
+    put:
+      tags: [suggestions, admin]
+      operationId: updateSuggestion
+      summary: Update a suggestion (admin only)
+      description: Full replace of the mutable suggestion fields.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/SuggestionId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SuggestionRequest"
+      responses:
+        "200":
+          description: Updated suggestion
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuggestionResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      tags: [suggestions, admin]
+      operationId: deleteSuggestion
+      summary: Delete a suggestion (admin only)
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/SuggestionId"
       responses:
         "204":
           description: Deleted
@@ -984,6 +1109,14 @@ components:
         type: string
         format: uuid
       description: Banner id
+    SuggestionId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: Suggestion id
     BrandingAssetKind:
       name: kind
       in: path
@@ -2040,6 +2173,86 @@ components:
           description: RFC 3339 (null = no lower bound)
         endsAt:
           type: string
+          description: RFC 3339 (null = no upper bound; must be >= startsAt when both are set)
+
+    # ── Suggestions ───────────────────────────────────────────────────────
+    SuggestionResponse:
+      type: object
+      required: [id, title, scenario, prompt, explanation, enabled, active, createdAt, updatedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+          description: Chip label shown on the home page
+        scenario:
+          type: string
+          description: Scenario (model) name used for the chip icon and the new chat (e.g. `simple`, `deep_research`)
+        prompt:
+          type: string
+          description: The prompt that is sent when the user picks the suggestion
+        explanation:
+          type: string
+          description: Short text shown in the tooltip on the home page chip (empty = no tooltip)
+        enabled:
+          type: boolean
+          description: Disabled suggestions are stored but never active
+        startsAt:
+          type: string
+          nullable: true
+          description: RFC 3339; the suggestion is inactive before this moment (null = no lower bound)
+        endsAt:
+          type: string
+          nullable: true
+          description: RFC 3339; the suggestion is inactive at/after this moment (null = no upper bound)
+        active:
+          type: boolean
+          description: >
+            Computed server-side: true when the suggestion is enabled and the
+            current time is within the half-open [startsAt, endsAt) window
+            (a null bound is unbounded).
+        createdAt:
+          type: string
+          description: RFC 3339
+        updatedAt:
+          type: string
+          description: RFC 3339
+    SuggestionsResponse:
+      type: object
+      required: [suggestions]
+      properties:
+        suggestions:
+          type: array
+          items:
+            $ref: "#/components/schemas/SuggestionResponse"
+    SuggestionRequest:
+      type: object
+      required: [title, scenario, prompt]
+      properties:
+        title:
+          type: string
+          description: Must not be empty (or whitespace only)
+        scenario:
+          type: string
+          description: Must be a configured scenario name (e.g. `simple`, `deep_research`); 400 otherwise
+        prompt:
+          type: string
+          description: Must not be empty (or whitespace only)
+        explanation:
+          type: string
+          default: ""
+          description: Short text shown in the tooltip on the home page chip (empty = no tooltip)
+        enabled:
+          type: boolean
+          default: true
+        startsAt:
+          type: string
+          nullable: true
+          description: RFC 3339 (null = no lower bound)
+        endsAt:
+          type: string
+          nullable: true
           description: RFC 3339 (null = no upper bound; must be >= startsAt when both are set)
 
     # ── OpenAI-compatible ─────────────────────────────────────────────────

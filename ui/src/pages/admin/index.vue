@@ -100,7 +100,7 @@ const columns = computed<TableColumn<VoteAdmin>[]>(() => [
             class="size-10 text-muted"
           />
           <p class="text-muted">
-            {{ t('admin.votes.forbidden') }}
+            {{ t('admin.forbidden') }}
           </p>
           <UButton
             to="/"

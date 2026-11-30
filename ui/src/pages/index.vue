@@ -9,10 +9,14 @@ import { useChatDraft } from '../composables/useChatDraft'
 import { useCsrf } from '../composables/useCsrf'
 import { useUserSession } from '../composables/useUserSession'
 import { useModalBanners } from '../composables/useBanners'
+import { useSuggestions } from '../composables/useSuggestions'
+import { useModels } from '../composables/useModels'
 import Navbar from '../components/Navbar.vue'
 import BannerModal from '../components/BannerModal.vue'
 import { useBranding } from '../composables/useBranding'
 import { chatListItemSchema } from '../types/chats'
+import type { Suggestion } from '../types/suggestions'
+import type { ModelOption } from '../../shared/utils/models'
 
 const { branding } = useBranding()
 
@@ -25,6 +29,21 @@ const { t } = useI18n()
 const { input, submit, commit, restore } = useChatDraft('draft.new-chat')
 const loading = ref(false)
 const router = useRouter()
+
+const { suggestions } = useSuggestions()
+const { models } = useModels()
+
+const chips = computed(() =>
+  suggestions.value.map((suggestion) => ({
+    suggestion,
+    model: models.value.find((m: ModelOption) => m.value === suggestion.scenario)
+  }))
+)
+
+function applySuggestion(suggestion: Suggestion) {
+  model.value = suggestion.scenario
+  input.value = `${suggestion.title}\n${suggestion.prompt}`
+}
 
 const { load, modals, markRead, markModalShown } = useModalBanners()
 const bannerModal = useOverlay().create(BannerModal)
@@ -134,6 +153,7 @@ function onSubmit() {
 
         <UChatPrompt
           v-model="input"
+          :maxrows="30"
           :placeholder="t('placeholders.chatInputPrompt')"
           class="[view-transition-name:chat-prompt]"
           variant="subtle"
@@ -152,6 +172,39 @@ function onSubmit() {
             </div>
           </template>
         </UChatPrompt>
+
+        <div
+          v-if="chips.length"
+          class="flex flex-wrap gap-2"
+        >
+          <UTooltip
+            v-for="chip in chips"
+            :key="chip.suggestion.id"
+            :text="chip.suggestion.explanation"
+          >
+            <UButton
+              :icon="chip.model?.icon ?? 'i-lucide-bot'"
+              :label="chip.suggestion.title"
+              size="sm"
+              color="neutral"
+              variant="outline"
+              class="rounded-full"
+              @click="applySuggestion(chip.suggestion)"
+            >
+              <template
+                v-if="chip.model?.iconUrl"
+                #leading
+              >
+                <img
+                  :src="chip.model?.iconUrl"
+                  :alt="chip.suggestion.title"
+                  class="size-4 rounded-sm object-contain"
+                  loading="lazy"
+                >
+              </template>
+            </UButton>
+          </UTooltip>
+        </div>
       </UContainer>
     </template>
   </UDashboardPanel>

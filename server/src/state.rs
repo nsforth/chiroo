@@ -10,6 +10,7 @@ use crate::services::chunking_service::ChunkingService;
 use crate::services::knowledge_service::KnowledgeService;
 use crate::services::scenario_service::ScenarioService;
 use crate::services::search_service::SearchService;
+use crate::services::suggestion_service::SuggestionService;
 use crate::services::user_service::UserService;
 use crate::services::vote_service::VoteService;
 
@@ -25,6 +26,7 @@ pub struct AppState {
     pub user_service: UserService,
     pub knowledge_service: KnowledgeService,
     pub search_service: SearchService,
+    pub suggestion_service: SuggestionService,
     pub qdrant_client: QdrantClient,
     pub embedding_client: EmbeddingClient,
     pub rerank_client: RerankClient,
