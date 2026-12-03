@@ -96,14 +96,15 @@ pub async fn auth_middleware(
         },
     }
 
-    // Cookie session: verifies the token and, if it is expired, refreshes it
-    // via the server session.
-    let token = match jar.get("access_token").map(|c| c.value().to_string()) {
+    // Cookie session: the cookie carries an opaque session token (not the OIDC
+    // token); the service resolves the session by it and verifies the stored
+    // access token, refreshing if expired.
+    let cookie_token = match jar.get("access_token").map(|c| c.value().to_string()) {
         Some(t) => SecretBox::from(t.into_boxed_str()),
         None => return Ok(unauthorized_response()),
     };
 
-    let new_cookie = match state.auth_service.verify_or_refresh(&token).await {
+    let new_cookie = match state.auth_service.verify_or_refresh(&cookie_token).await {
         AuthResult::Valid(auth_user) => {
             request.extensions_mut().insert(auth_user);
             None

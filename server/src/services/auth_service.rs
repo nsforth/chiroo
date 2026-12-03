@@ -3,17 +3,18 @@ use tokio::sync::OnceCell;
 use tracing::{debug, info, instrument, warn, Instrument, Span};
 
 use deadpool_diesel::postgres::Pool;
-use secrecy::{ExposeSecret, SecretBox};
+use secrecy::SecretBox;
 
 use crate::config::OidcConfig;
 use crate::domain::models::auth_user::AuthUser;
-use crate::domain::models::session::ProviderSessionId;
+use crate::domain::models::session::Session;
 use crate::domain::models::user::User;
 use crate::errors::AppError;
 use crate::infra::clients::oidc_client::{AccessTokenClaims, OidcClient, TokenStatus};
 use crate::infra::repositories::session_repository::{self, SessionRepository};
 use crate::infra::repositories::user_repository;
 use crate::operation_result::OperationResult;
+use crate::utils::crypto;
 
 pub enum AuthResult {
     Valid(AuthUser),
@@ -90,43 +91,37 @@ impl AuthService {
     }
 
     #[instrument(skip(self))]
-    pub async fn verify_or_refresh(&self, access_token: &SecretBox<str>) -> AuthResult {
-        let result = match self.verify_access_token(access_token).await {
-            TokenStatus::Valid(claims) => match claims.sid {
-                Some(sid) => {
-                    match self
-                        .session_repo
-                        .find_by_provider_sid(&self.pool, &ProviderSessionId(sid))
-                        .await
-                    {
-                        Ok(Some(session)) => AuthResult::Valid(AuthUser {
-                            user_id: session.user_id,
-                            session_id: Some(session.id.0.to_string()),
-                        }),
-                        Ok(None) => AuthResult::Invalid,
-                        Err(e) => {
-                            warn!(error = e.to_string(), status = "session_lookup_failed");
-                            AuthResult::Invalid
-                        },
-                    }
-                },
-                None => AuthResult::Invalid,
-            },
-            TokenStatus::Expired(claims) => match claims.sid {
-                Some(sid) => match self
-                    .refresh_session(ProviderSessionId(sid), access_token)
-                    .await
-                {
-                    Ok((new_token, auth_user)) => AuthResult::Refreshed(auth_user, new_token),
+    pub async fn verify_or_refresh(&self, cookie_token: &SecretBox<str>) -> AuthResult {
+        let result = match self
+            .session_repo
+            .find_by_cookie_token(&self.pool, cookie_token)
+            .await
+        {
+            Ok(Some(session)) => match self.verify_access_token(&session.access_token).await {
+                TokenStatus::Valid(_) => AuthResult::Valid(AuthUser {
+                    user_id: session.user_id,
+                    session_id: Some(session.id.0.to_string()),
+                }),
+                TokenStatus::Expired(_) => match self.refresh_session(session).await {
+                    Ok((new_cookie_token, auth_user)) => {
+                        AuthResult::Refreshed(auth_user, new_cookie_token)
+                    },
                     Err(e) => {
                         warn!(error = e.to_string(), status = "refresh_failed");
                         AuthResult::Expired
                     },
                 },
-                None => AuthResult::Invalid,
+                TokenStatus::Invalid(reason) => {
+                    warn!(error = reason, status = "invalid_token");
+                    AuthResult::Invalid
+                },
             },
-            TokenStatus::Invalid(reason) => {
-                warn!(error = reason, status = "invalid_token");
+            Ok(None) => {
+                warn!(status = "not_found");
+                AuthResult::Invalid
+            },
+            Err(e) => {
+                warn!(error = e.to_string(), status = "session_lookup_failed");
                 AuthResult::Invalid
             },
         };
@@ -209,6 +204,8 @@ impl AuthService {
         )
         .await?;
 
+        let cookie_token = crypto::random_token().map_err(AppError::from)?;
+
         let session = self
             .session_repo
             .upsert(
@@ -217,6 +214,7 @@ impl AuthService {
                 user.id,
                 &result.access_token,
                 &result.refresh_token,
+                &cookie_token,
                 result.session_expires_at,
             )
             .await?;
@@ -227,24 +225,13 @@ impl AuthService {
         };
 
         info!(status = "success");
-        Ok((result.redirect_url, result.access_token, auth_user))
+        Ok((result.redirect_url, cookie_token, auth_user))
     }
 
     async fn refresh_session(
         &self,
-        sid: ProviderSessionId,
-        access_token: &SecretBox<str>,
+        session: Session,
     ) -> Result<(SecretBox<str>, AuthUser), AppError> {
-        let session = self
-            .session_repo
-            .find_by_provider_sid(&self.pool, &sid)
-            .await?
-            .ok_or_else(|| AppError::Unauthorized)?;
-
-        if session.access_token.expose_secret() != access_token.expose_secret() {
-            return Err(AppError::Unauthorized);
-        }
-
         let client = self.get_client().await?;
         let result = client.refresh_token(&session.refresh_token).await?;
 
@@ -256,6 +243,8 @@ impl AuthService {
             return Err(AppError::Unauthorized);
         };
 
+        let cookie_token = crypto::random_token().map_err(AppError::from)?;
+
         self.session_repo
             .upsert(
                 &self.pool,
@@ -263,6 +252,7 @@ impl AuthService {
                 session.user_id.0,
                 &result.access_token,
                 &result.refresh_token,
+                &cookie_token,
                 result.session_expires_at,
             )
             .await?;
@@ -272,7 +262,7 @@ impl AuthService {
             session_id: Some(session.id.0.to_string()),
         };
 
-        Ok((result.access_token, auth_user))
+        Ok((cookie_token, auth_user))
     }
 
     async fn verify_access_token(&self, token: &SecretBox<str>) -> TokenStatus<AccessTokenClaims> {

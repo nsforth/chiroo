@@ -28,6 +28,7 @@ struct SessionDb {
     provider_sid: String,
     access_token: Vec<u8>,
     refresh_token: Vec<u8>,
+    cookie_token_hash: String,
     created_at: NaiveDateTime,
     expires_at: NaiveDateTime,
 }
@@ -39,6 +40,7 @@ struct UpsertSession {
     user_id: Uuid,
     access_token: Vec<u8>,
     refresh_token: Vec<u8>,
+    cookie_token_hash: String,
     expires_at: NaiveDateTime,
 }
 
@@ -75,7 +77,11 @@ impl SessionRepository {
         })
     }
 
-    #[instrument(level = "debug", skip(self, pool, access_token, refresh_token))]
+    #[instrument(
+        level = "debug",
+        skip(self, pool, access_token, refresh_token, cookie_token)
+    )]
+    #[allow(clippy::too_many_arguments)]
     pub async fn upsert(
         &self,
         pool: &deadpool_diesel::postgres::Pool,
@@ -83,11 +89,13 @@ impl SessionRepository {
         user_id: Uuid,
         access_token: &SecretBox<str>,
         refresh_token: &SecretBox<str>,
+        cookie_token: &SecretBox<str>,
         expires_at: NaiveDateTime,
     ) -> Result<Session, InfraError> {
         let sid_owned = provider_sid.to_string();
         let at_bytes = self.encrypt_token(access_token)?;
         let rt_bytes = self.encrypt_token(refresh_token)?;
+        let cookie_hash = crypto::sha256_hex(cookie_token.expose_secret().as_bytes());
 
         let conn = pool.get().await.map_err(map_infra_error)?;
         let res = conn
@@ -98,6 +106,7 @@ impl SessionRepository {
                         user_id,
                         access_token: at_bytes,
                         refresh_token: rt_bytes,
+                        cookie_token_hash: cookie_hash,
                         expires_at,
                     })
                     .on_conflict(sessions::provider_sid)
@@ -106,6 +115,7 @@ impl SessionRepository {
                         sessions::user_id.eq(excluded(sessions::user_id)),
                         sessions::access_token.eq(excluded(sessions::access_token)),
                         sessions::refresh_token.eq(excluded(sessions::refresh_token)),
+                        sessions::cookie_token_hash.eq(excluded(sessions::cookie_token_hash)),
                         sessions::expires_at.eq(excluded(sessions::expires_at)),
                     ))
                     .returning(SessionDb::as_returning())
@@ -143,6 +153,32 @@ impl SessionRepository {
             None => Ok(None),
         }
     }
+
+    #[instrument(level = "debug", skip(self, pool, cookie_token))]
+    pub async fn find_by_cookie_token(
+        &self,
+        pool: &deadpool_diesel::postgres::Pool,
+        cookie_token: &SecretBox<str>,
+    ) -> Result<Option<Session>, InfraError> {
+        let hash = crypto::sha256_hex(cookie_token.expose_secret().as_bytes());
+        let conn = pool.get().await.map_err(map_infra_error)?;
+        let res = conn
+            .interact(move |conn| {
+                sessions::table
+                    .filter(sessions::cookie_token_hash.eq(hash))
+                    .select(SessionDb::as_select())
+                    .get_result::<SessionDb>(conn)
+                    .optional()
+            })
+            .await
+            .map_err(map_infra_error)?
+            .map_err(map_infra_error)?;
+
+        match res {
+            Some(db) => Ok(Some(self.session_from_db(db)?)),
+            None => Ok(None),
+        }
+    }
 }
 
 #[instrument(level = "debug", skip(pool))]
@@ -158,4 +194,133 @@ pub async fn delete_expired(pool: &deadpool_diesel::postgres::Pool) -> Result<us
         .map_err(map_infra_error)?;
 
     Ok(res)
+}
+
+#[cfg(test)]
+mod integration {
+    use std::sync::Arc;
+
+    use chacha20poly1305::aead::{KeyInit, OsRng};
+    use chacha20poly1305::ChaCha20Poly1305;
+    use deadpool_diesel::postgres::{Manager, Pool};
+    use deadpool_diesel::Runtime;
+    use diesel_migrations::{embed_migrations, EmbeddedMigrations, MigrationHarness};
+    use secrecy::SecretBox;
+    use tokio::sync::OnceCell;
+    use uuid::Uuid;
+
+    use crate::infra::repositories::session_repository::SessionRepository;
+    use crate::infra::repositories::user_repository;
+    use crate::utils::crypto::{self, KEY_LEN};
+
+    const MIGRATIONS: EmbeddedMigrations = embed_migrations!("migrations/");
+
+    static TEST_POOL: OnceCell<Pool> = OnceCell::const_new();
+
+    fn test_db_url() -> String {
+        std::env::var("TEST_DATABASE_URL")
+            .unwrap_or_else(|_| "postgres://chiroo:1234@127.0.0.1/chiroo_tests".to_string())
+    }
+
+    async fn get_or_create_test_pool() -> Pool {
+        TEST_POOL
+            .get_or_init(|| async {
+                let manager = Manager::new(test_db_url(), Runtime::Tokio1);
+                let pool = Pool::builder(manager)
+                    .build()
+                    .expect("Failed to create test pool");
+
+                let conn = pool.get().await.expect("Failed to get connection");
+                conn.interact(|conn| conn.run_pending_migrations(MIGRATIONS).map(|_| ()))
+                    .await
+                    .expect("interact failed")
+                    .expect("migrations failed");
+
+                pool
+            })
+            .await
+            .clone()
+    }
+
+    fn make_repo() -> SessionRepository {
+        let key = ChaCha20Poly1305::generate_key(&mut OsRng);
+        let key_arr: [u8; KEY_LEN] = key.into();
+        SessionRepository::new(Arc::new(SecretBox::new(Box::new(key_arr))))
+    }
+
+    #[tokio::test]
+    #[ignore = "requires Postgres"]
+    async fn upsert_then_find_by_cookie_token_and_rotate() {
+        let pool = get_or_create_test_pool().await;
+        let repo = make_repo();
+
+        let sso_id = format!("sess-test-{}", Uuid::new_v4());
+        let username = sso_id.clone();
+        let user = user_repository::upsert(&pool, &sso_id, "oidc", None, &username, None, None)
+            .await
+            .expect("user upsert failed");
+
+        let access_token = SecretBox::from("test-access-token".to_string());
+        let refresh_token = SecretBox::from("test-refresh-token".to_string());
+        let cookie_token = crypto::random_token().expect("random token");
+        let now = chrono::DateTime::from_timestamp(chrono::Utc::now().timestamp(), 0)
+            .expect("valid timestamp")
+            .naive_utc();
+        let expires_at = now + chrono::Duration::hours(1);
+
+        let session = repo
+            .upsert(
+                &pool,
+                "provider-sid-test",
+                user.id,
+                &access_token,
+                &refresh_token,
+                &cookie_token,
+                expires_at,
+            )
+            .await
+            .expect("session upsert failed");
+
+        let found = repo
+            .find_by_cookie_token(&pool, &cookie_token)
+            .await
+            .expect("find failed")
+            .expect("session not found by cookie token");
+        assert_eq!(found.id.0, session.id.0);
+        assert_eq!(found.user_id.0, user.id);
+
+        let other_token = crypto::random_token().expect("random token");
+        let missing = repo
+            .find_by_cookie_token(&pool, &other_token)
+            .await
+            .expect("find failed");
+        assert!(missing.is_none(), "unexpected session for an unknown token");
+
+        let rotated_token = crypto::random_token().expect("random token");
+        let rotated = repo
+            .upsert(
+                &pool,
+                "provider-sid-test",
+                user.id,
+                &access_token,
+                &refresh_token,
+                &rotated_token,
+                expires_at,
+            )
+            .await
+            .expect("session re-upsert failed");
+
+        let stale = repo
+            .find_by_cookie_token(&pool, &cookie_token)
+            .await
+            .expect("find failed");
+        assert!(stale.is_none(), "stale cookie token must not resolve");
+
+        let found = repo
+            .find_by_cookie_token(&pool, &rotated_token)
+            .await
+            .expect("find failed")
+            .expect("rotated session not found");
+        assert_eq!(found.id.0, rotated.id.0);
+    }
 }

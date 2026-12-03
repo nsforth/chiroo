@@ -25,9 +25,9 @@ pub async fn oidc_callback(
         .handle_callback(&params.code, &params.state)
         .await
     {
-        Ok((redirect_url, access_token, auth_user)) => {
+        Ok((redirect_url, cookie_token, auth_user)) => {
             let secure = state.config.oidc_config().secure_cookie();
-            let access_cookie = Cookie::build(("access_token", access_token.expose_secret()))
+            let access_cookie = Cookie::build(("access_token", cookie_token.expose_secret()))
                 .http_only(true)
                 .path("/api")
                 .secure(secure)

@@ -427,7 +427,8 @@ where
 - Stateless state token: `{redirect, nonce, exp}` signed with HS256 via `jsonwebtoken`.
   No server-side in-memory or DB storage for pending auth states.
 - Sessions stored in `sessions` table: `provider_sid`, `access_token`, `refresh_token`,
-  `expires_at`. Cleanup via periodic task (interval configurable, default 10 min).
+  `cookie_token_hash`, `expires_at`. Cleanup via periodic task (interval configurable,
+  default 10 min).
 - `AuthUser` domain type in `domain/models/auth_user.rs`: `{ user_id: UserId, session_id: Option<String> }`.
   `session_id` is the DB session UUID for requests attached to a server session
   (the cookie path) and `None` for stateless requests (Bearer).
@@ -438,14 +439,17 @@ where
 - `verify_token(token, jwks, issuer)` is a pure function — testable without async/HTTP.
   Uses `jsonwebtoken::jwk::JwkSet::find(kid)` + `DecodingKey::try_from(jwk)`.
   Algorithm taken from token header (`header.alg`), not JWK.
-- `AuthResult` enum: `Valid(AuthUser)`, `Refreshed(AuthUser, access_token)`, `Expired`, `Invalid`.
-  `AuthService::verify_or_refresh` does a single session lookup by `provider_sid` from the
-  access token JWT — user identity comes from `session.user_id`, not a separate `users` query.
-- Refresh flow: `verify_or_refresh` itself detects an expired access token (via the session's
-  `expires_at`) and calls `refresh_session` — which looks up the session by `provider_sid` from
-  the JWT's `sid` claim, refreshes via OIDC, upserts new tokens, and returns new `AuthUser` +
-  new `access_token` (`Refreshed`). Middleware sets `Set-Cookie` with `path=/api` on the
-  response. A *failed* refresh surfaces as `Expired` → middleware returns 401.
+- `AuthResult` enum: `Valid(AuthUser)`, `Refreshed(AuthUser, cookie_token)`, `Expired`, `Invalid`.
+  `AuthService::verify_or_refresh(cookie_token)` does a single session lookup by the cookie
+  token's SHA-256 (`sessions.cookie_token_hash`) and verifies the session's *stored*
+  access token — user identity comes from `session.user_id`, not a separate `users` query.
+  A cookie token that matches no session row is `Invalid` (`status = "not_found"`).
+- Refresh flow: when the stored access token is expired, `verify_or_refresh` calls
+  `refresh_session` — which refreshes via OIDC, generates a fresh cookie token, upserts the
+  new tokens, and returns new `AuthUser` + the new `cookie_token` (`Refreshed`). The cookie
+  token is rotated on every session upsert (login and refresh); middleware sets `Set-Cookie`
+  with `path=/api` on the response. A *failed* refresh surfaces as `Expired` → middleware
+  returns 401.
 - Public `auth_middleware` (`middleware/auth.rs`) accepts two credential forms, Bearer
    first: a valid `Authorization: Bearer <OIDC access token>` authenticates statelessly via
    `AuthService::verify_api_token` (no session lookup, no refresh, `session_id: None`).
@@ -462,7 +466,11 @@ where
   cookie (JWT HS256 with `{jti, sid}`), verifies the JWT signature, and checks `sid` in
   the JWT matches `AuthUser.session_id`; 401 on any failure. Cookie set in OIDC callback
   (non-HttpOnly, path=/).
-- `access_token` cookie: `HttpOnly`, `path=/api`, `SameSite=Lax`, `Secure` if HTTPS.
+- `access_token` cookie: carries an opaque 128-bit session token (CSPRNG, base64) — NOT the
+  OIDC access token, so the cookie stays well under the 4 KB cookie size limit. `HttpOnly`,
+  `path=/api`, `SameSite=Lax`, `Secure` if HTTPS. Only its SHA-256 hex is stored
+  (`sessions.cookie_token_hash`), so a DB dump cannot be used to replay a session; the
+  Bearer path (`verify_api_token`) still takes the raw OIDC access token.
 - `csrf-token` cookie: non-HttpOnly (JS reads it for header), `path=/`, `SameSite=Lax`.
 - Cookies are read via `axum_extra::extract::cookie::CookieJar` and Bearer tokens via
   `axum_extra::TypedHeader<Authorization<Bearer>>` (both used as extractor parameters in

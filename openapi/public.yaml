@@ -9,9 +9,11 @@ info:
 
     - **Session (cookie)** — the browser flow: `POST /api/auth/login` → redirect to
       the OIDC provider → `GET /api/auth/oidc/callback` sets the `access_token`
-      cookie (HttpOnly, `path=/api`). Protected routes accept the cookie. Mutating
-      requests (POST/PUT/PATCH/DELETE) made with the session cookie must also send
-      the `x-csrf-token` header (read from the non-HttpOnly `csrf-token` cookie).
+      cookie (HttpOnly, `path=/api`), which carries an opaque server-side session
+      token (not the OIDC access token). Protected routes accept the cookie.
+      Mutating requests (POST/PUT/PATCH/DELETE) made with the session cookie must
+      also send the `x-csrf-token` header (read from the non-HttpOnly `csrf-token`
+      cookie).
     - **Bearer** — the OpenAI-compatible API (`/api/openai/v1/*`) authenticates
       statelessly with `Authorization: Bearer <OIDC access token>`. No session,
       no refresh, no cookies.
@@ -102,9 +104,9 @@ paths:
       description: >
         Completed by the IdP after the user authenticates. On success it
         creates/updates the session and responds with a 307 redirect to the
-        post-login path, setting two cookies: `access_token` (HttpOnly,
-        path=/api) and `csrf-token` (non-HttpOnly, path=/). On failure it
-        responds with 307 to `/auth/error`.
+        post-login path, setting two cookies: `access_token` (opaque session
+        token, HttpOnly, path=/api) and `csrf-token` (non-HttpOnly, path=/).
+        On failure it responds with 307 to `/auth/error`.
       parameters:
         - name: code
           in: query
@@ -133,7 +135,9 @@ paths:
                 type: array
                 items:
                   type: string
-              description: access_token (HttpOnly, path=/api) + csrf-token (path=/)
+              description: >
+                access_token (opaque session token, HttpOnly, path=/api) +
+                csrf-token (path=/)
 
   /api/branding:
     get:

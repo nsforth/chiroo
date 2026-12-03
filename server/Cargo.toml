@@ -33,6 +33,7 @@ axum = { version = "0.8", features = ["macros", "tokio", "multipart"] }
 axum-extra = { version = "0.12", features = ["cookie", "typed-header"] }
 axum-macros = "0.5"
 axum_typed_multipart = "0.16"
+base64 = "0.22"
 cached = { version = "1", features = ["async", "proc_macro"] }
 chacha20poly1305 = "0.10"
 chrono = { version = "0.4", features = ["serde"] }

@@ -97,6 +97,7 @@ diesel::table! {
         provider_sid -> Text,
         access_token -> Bytea,
         refresh_token -> Bytea,
+        cookie_token_hash -> Text,
         created_at -> Timestamptz,
         expires_at -> Timestamptz,
     }
