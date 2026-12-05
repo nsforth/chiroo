@@ -19,7 +19,7 @@ pub fn deep_research() -> ScenarioDefinition {
                 prompt_template: "deep_research/search.md".into(),
                 tool_names: all_tools(),
                 max_llm_calls: 1,
-                reasoning_effort: Some(ReasoningEffort::Medium),
+                reasoning_effort: Some(ReasoningEffort::Low),
                 sampling: SamplingParams::default(),
                 extra_body: None,
                 tool_choice: Some(ChatCompletionToolChoiceOption::Function(
@@ -37,7 +37,7 @@ pub fn deep_research() -> ScenarioDefinition {
                 prompt_template: "deep_research/explore.md".into(),
                 tool_names: all_tools(),
                 max_llm_calls: 10,
-                reasoning_effort: Some(ReasoningEffort::Medium),
+                reasoning_effort: Some(ReasoningEffort::Low),
                 sampling: SamplingParams::default(),
                 extra_body: None,
                 tool_choice: Some(ChatCompletionToolChoiceOption::Mode(
@@ -51,7 +51,7 @@ pub fn deep_research() -> ScenarioDefinition {
                 prompt_template: "deep_research/answer.md".into(),
                 tool_names: all_tools(),
                 max_llm_calls: 1,
-                reasoning_effort: Some(ReasoningEffort::Medium),
+                reasoning_effort: Some(ReasoningEffort::Low),
                 sampling: SamplingParams::default(),
                 extra_body: None,
                 tool_choice: Some(ChatCompletionToolChoiceOption::Mode(
