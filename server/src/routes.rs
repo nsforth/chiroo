@@ -1,6 +1,7 @@
 use crate::handlers::admin::banners::{
     create_banner, delete_banner, list_banners as list_admin_banners, update_banner,
 };
+use crate::handlers::admin::stats::get_stats;
 use crate::handlers::admin::suggestions::{
     create_suggestion, delete_suggestion, list_suggestions as list_admin_suggestions,
     update_suggestion,
@@ -46,6 +47,7 @@ pub fn app_router(state: AppState) -> Router {
 
     let admin_router = Router::new()
         .route("/votes", get(list_votes))
+        .route("/stats", get(get_stats))
         .route("/banners", get(list_admin_banners))
         .route("/banners", post(create_banner))
         .route("/banners/{id}", put(update_banner))

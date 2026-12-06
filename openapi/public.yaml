@@ -969,6 +969,48 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
 
+  /api/admin/stats:
+    get:
+      tags: [admin]
+      operationId: getStats
+      summary: Aggregate statistics for a time range (admin only)
+      description: |
+        Returns aggregated system metrics for the `[from, to)` window: chats,
+        scenarios (with completed/failed breakdown), users (new/active/
+        inactive), token usage, votes, knowledge base document growth and a
+        zero-filled timeline. Both query parameters are optional RFC 3339
+        timestamps; the default window is the last 30 days. `from` must be
+        earlier than `to` (400 otherwise). Returns 403 for non-admin users.
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: from
+          in: query
+          description: "Window start, inclusive. Default: 30 days before `to`."
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          description: "Window end, exclusive. Default: now."
+          schema:
+            type: string
+            format: date-time
+      responses:
+        "200":
+          description: Aggregated statistics for the window
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StatsResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
   /api/openai/v1/models:
     get:
       tags: [openai]
@@ -1872,6 +1914,225 @@ components:
         isUpvoted:
           type: boolean
           description: true = like, false = dislike
+
+    # ── Statistics (admin) ────────────────────────────────────────────────
+    StatsResponse:
+      type: object
+      required: [from, to, chats, scenarios, users, tokens, perUser, votes, documents, timeline]
+      properties:
+        from:
+          type: string
+          format: date-time
+        to:
+          type: string
+          format: date-time
+        chats:
+          $ref: "#/components/schemas/StatsChats"
+        scenarios:
+          $ref: "#/components/schemas/StatsScenarios"
+        users:
+          $ref: "#/components/schemas/StatsUsers"
+        tokens:
+          $ref: "#/components/schemas/StatsTokens"
+        perUser:
+          type: array
+          items:
+            $ref: "#/components/schemas/StatsUserEntry"
+          description: Users with activity in the window, sorted by totalTokens desc
+        votes:
+          $ref: "#/components/schemas/StatsVotes"
+        documents:
+          $ref: "#/components/schemas/StatsDocuments"
+        timeline:
+          $ref: "#/components/schemas/StatsTimeline"
+    StatsChats:
+      type: object
+      required: [total, byScenario]
+      properties:
+        total:
+          type: integer
+          format: int64
+        byScenario:
+          type: array
+          items:
+            $ref: "#/components/schemas/StatsScenarioCount"
+          description: |
+            Distinct chats created in the window that have at least one
+            scenario of this name created in the window; a chat may appear
+            under several names.
+    StatsScenarioCount:
+      type: object
+      required: [scenario, count]
+      properties:
+        scenario:
+          type: string
+        count:
+          type: integer
+          format: int64
+    StatsScenarios:
+      type: object
+      required: [total, completed, failed, byName]
+      properties:
+        total:
+          type: integer
+          format: int64
+        completed:
+          type: integer
+          format: int64
+        failed:
+          type: integer
+          format: int64
+        byName:
+          type: array
+          items:
+            $ref: "#/components/schemas/StatsScenarioByName"
+    StatsScenarioByName:
+      type: object
+      required: [name, count, completed, failed]
+      properties:
+        name:
+          type: string
+        count:
+          type: integer
+          format: int64
+        completed:
+          type: integer
+          format: int64
+        failed:
+          type: integer
+          format: int64
+    StatsUsers:
+      type: object
+      required: [total, new, active, inactive]
+      properties:
+        total:
+          type: integer
+          format: int64
+          description: All users in the system
+        new:
+          type: integer
+          format: int64
+          description: Users created in the window
+        active:
+          type: integer
+          format: int64
+          description: Users whose last login falls inside the window
+        inactive:
+          type: integer
+          format: int64
+          description: Users that existed by the window end and never signed in during it
+    StatsTokens:
+      type: object
+      required: [prompt, completion, cachedPrompt, total]
+      properties:
+        prompt:
+          type: integer
+          format: int64
+        completion:
+          type: integer
+          format: int64
+        cachedPrompt:
+          type: integer
+          format: int64
+          description: Part of the prompt served from the provider cache (a subset of prompt)
+        total:
+          type: integer
+          format: int64
+    StatsUserEntry:
+      type: object
+      required: [userId, username, name, chats, scenarios, promptTokens, completionTokens, cachedPromptTokens, totalTokens]
+      properties:
+        userId:
+          type: string
+          format: uuid
+        username:
+          type: string
+        name:
+          type: string
+          nullable: true
+        chats:
+          type: integer
+          format: int64
+          description: Chats created by the user in the window
+        scenarios:
+          type: integer
+          format: int64
+        promptTokens:
+          type: integer
+          format: int64
+        completionTokens:
+          type: integer
+          format: int64
+        cachedPromptTokens:
+          type: integer
+          format: int64
+        totalTokens:
+          type: integer
+          format: int64
+    StatsVotes:
+      type: object
+      required: [up, down]
+      properties:
+        up:
+          type: integer
+          format: int64
+        down:
+          type: integer
+          format: int64
+    StatsDocuments:
+      type: object
+      required: [added, byKb]
+      properties:
+        added:
+          type: integer
+          format: int64
+          description: Sum of the per-KB added counts
+        byKb:
+          type: array
+          items:
+            $ref: "#/components/schemas/StatsKbDocuments"
+          description: Every knowledge base, including those with zero growth
+    StatsKbDocuments:
+      type: object
+      required: [kbId, kbName, added]
+      properties:
+        kbId:
+          type: string
+          format: uuid
+        kbName:
+          type: string
+        added:
+          type: integer
+          format: int64
+    StatsTimeline:
+      type: object
+      required: [granularity, points]
+      properties:
+        granularity:
+          type: string
+          enum: [day, week, month]
+        points:
+          type: array
+          items:
+            $ref: "#/components/schemas/StatsTimelinePoint"
+          description: Continuous zero-filled buckets from `from` to `to`
+    StatsTimelinePoint:
+      type: object
+      required: [date, chats, scenarios, tokens]
+      properties:
+        date:
+          type: string
+          format: date-time
+          description: Bucket start
+        chats:
+          type: integer
+          format: int64
+        scenarios:
+          type: integer
+          format: int64
+        tokens:
+          type: integer
+          format: int64
 
     # ── Knowledge bases (public) ──────────────────────────────────────────
     KbListResponse:

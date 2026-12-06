@@ -272,6 +272,15 @@ Proposed fix: take the page out of the default layout instead of special-casing 
 - Bonus: navigating to the error page unmounts the default layout, disposing the interval and
   watchers automatically.
 
+### Handlers: inline RFC 3339 formatting instead of `utils::rfc3339`
+
+`utils::datetime::rfc3339` (NaiveDateTime → RFC 3339) was added with the admin statistics feature,
+but ~11 handler call sites still format inline with `value.and_utc().to_rfc3339()`:
+`admin/votes.rs`, `chats/chats.rs`, `kb/kb.rs`, `session/get_session.rs`,
+`internal/documents.rs`, `internal/users.rs`, `internal/knowledge_bases.rs`. Consolidate them onto
+the util. (`admin/banners.rs` and `admin/suggestions.rs` format `DateTime<Utc>` via direct
+`.to_rfc3339()` — a different type; leave as-is or extend the util if needed.)
+
 ---
 
 ## Testing

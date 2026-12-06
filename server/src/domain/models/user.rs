@@ -23,6 +23,7 @@ pub struct User {
     pub avatar_url: Option<String>,
     pub admin: bool,
     pub created_at: NaiveDateTime,
+    pub last_login_at: Option<NaiveDateTime>,
 }
 
 impl User {
@@ -47,6 +48,7 @@ mod tests {
             avatar_url: None,
             admin: false,
             created_at: NaiveDateTime::MIN,
+            last_login_at: None,
         }
     }
 

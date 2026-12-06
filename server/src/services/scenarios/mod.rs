@@ -511,6 +511,7 @@ mod tests {
             avatar_url: None,
             admin: false,
             created_at: chrono::NaiveDateTime::MIN,
+            last_login_at: None,
         }
     }
 

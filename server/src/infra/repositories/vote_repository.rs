@@ -204,6 +204,7 @@ impl From<VoteWithChatDb> for VoteWithChat {
                 avatar_url: db.avatar_url,
                 admin: db.admin,
                 created_at: db.user_created_at,
+                last_login_at: None,
             },
             chat_id: ChatId(db.chat_id),
             scenario_id: ScenarioId(db.scenario_id),

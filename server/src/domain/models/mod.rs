@@ -12,6 +12,7 @@ pub mod search_filter;
 pub mod search_params;
 pub mod session;
 pub mod source;
+pub mod statistics;
 pub mod stream_event;
 pub mod suggestion;
 pub mod token_usage;

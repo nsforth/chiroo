@@ -1,4 +1,4 @@
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDateTime, Utc};
 
 use crate::errors::AppError;
 
@@ -17,4 +17,11 @@ pub fn parse_optional_rfc3339(
     value: Option<&str>,
 ) -> Result<Option<DateTime<Utc>>, AppError> {
     value.map(|v| parse_rfc3339(field, v)).transpose()
+}
+
+/// Formats a naive datetime (conventionally UTC by repo convention) as an
+/// RFC 3339 string, for serializing timestamps in API responses.
+#[must_use]
+pub fn rfc3339(value: NaiveDateTime) -> String {
+    value.and_utc().to_rfc3339()
 }
