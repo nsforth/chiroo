@@ -7,10 +7,10 @@ use uuid::Uuid;
 
 use crate::domain::models::statistics::{
     ChatStats, DocStats, Granularity, ScenarioStats, StatsReport, Timeline, TimelinePoint,
-    UserStats, UserTokenStats,
+    UserChatCount, UserStats, UserTokenStats, UserTokenUsage,
 };
 use crate::errors::AppError;
-use crate::infra::repositories::statistics_repository::{self, UserChatRow, UserTokenRow};
+use crate::infra::repositories::statistics_repository;
 use crate::operation_result::OperationResult;
 
 #[derive(Clone)]
@@ -58,8 +58,8 @@ impl StatisticsService {
             users_inactive,
             users_total,
             tokens,
-            token_rows,
-            chat_rows,
+            token_usages,
+            chat_counts,
             votes,
             kb_rows,
             tl_chats,
@@ -91,7 +91,7 @@ impl StatisticsService {
             by_name: scenarios_by_name,
         };
 
-        let per_user = merge_per_user(token_rows?, chat_rows?);
+        let per_user = merge_per_user(token_usages?, chat_counts?);
 
         let by_kb = kb_rows?;
         let documents = DocStats {
@@ -138,18 +138,18 @@ impl StatisticsService {
 /// a user appears if they created chats or ran scenarios in the range.
 /// Sorted by total tokens desc, then username for stability.
 fn merge_per_user(
-    token_rows: Vec<UserTokenRow>,
-    chat_rows: Vec<UserChatRow>,
+    token_usages: Vec<UserTokenUsage>,
+    chat_counts: Vec<UserChatCount>,
 ) -> Vec<UserTokenStats> {
     let mut map: HashMap<Uuid, UserTokenStats> = HashMap::new();
 
-    for row in chat_rows {
-        let UserChatRow {
+    for count in chat_counts {
+        let UserChatCount {
             user_id,
             username,
             name,
             chats,
-        } = row;
+        } = count;
         let entry = map.entry(user_id).or_insert_with(|| UserTokenStats {
             user_id,
             username,
@@ -164,17 +164,17 @@ fn merge_per_user(
         entry.chats = chats;
     }
 
-    for row in token_rows {
-        let UserTokenRow {
+    for usage in token_usages {
+        let UserTokenUsage {
             user_id,
             username,
             name,
             scenarios,
             prompt,
             completion,
-            cached,
+            cached_prompt,
             total,
-        } = row;
+        } = usage;
         let entry = map.entry(user_id).or_insert_with(|| UserTokenStats {
             user_id,
             username,
@@ -189,7 +189,7 @@ fn merge_per_user(
         entry.scenarios = scenarios;
         entry.prompt = prompt;
         entry.completion = completion;
-        entry.cached_prompt = cached;
+        entry.cached_prompt = cached_prompt;
         entry.total = total;
     }
 
@@ -240,21 +240,21 @@ mod tests {
             .expect("valid time")
     }
 
-    fn token_row(user_id: Uuid, username: &str, total: i64) -> UserTokenRow {
-        UserTokenRow {
+    fn token_row(user_id: Uuid, username: &str, total: i64) -> UserTokenUsage {
+        UserTokenUsage {
             user_id,
             username: username.to_string(),
             name: None,
             scenarios: 2,
             prompt: 10,
             completion: 5,
-            cached: 4,
+            cached_prompt: 4,
             total,
         }
     }
 
-    fn chat_row(user_id: Uuid, username: &str, chats: i64) -> UserChatRow {
-        UserChatRow {
+    fn chat_row(user_id: Uuid, username: &str, chats: i64) -> UserChatCount {
+        UserChatCount {
             user_id,
             username: username.to_string(),
             name: None,

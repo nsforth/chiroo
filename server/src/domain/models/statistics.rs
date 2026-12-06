@@ -106,6 +106,30 @@ pub struct TokenTotals {
     pub total: i64,
 }
 
+/// Per-user token usage over the scenarios created in the window — one of the
+/// two sources merged into `UserTokenStats`.
+#[derive(Debug, Clone)]
+pub struct UserTokenUsage {
+    pub user_id: Uuid,
+    pub username: String,
+    pub name: Option<String>,
+    pub scenarios: i64,
+    pub prompt: i64,
+    pub completion: i64,
+    pub cached_prompt: i64,
+    pub total: i64,
+}
+
+/// Per-user chat count over the chats created in the window — the other
+/// source merged into `UserTokenStats`.
+#[derive(Debug, Clone)]
+pub struct UserChatCount {
+    pub user_id: Uuid,
+    pub username: String,
+    pub name: Option<String>,
+    pub chats: i64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UserTokenStats {
     pub user_id: Uuid,
