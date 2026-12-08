@@ -67,8 +67,6 @@
     "chatActions": "Chat actions"
   },
   "toolStatus": {
-    "searching": "Searching the web...",
-    "searched": "Searched the web",
     "runningTool": "Running {tool}...",
     "completedTool": "Ran {tool}",
     "searchingKnowledgeBase": "Searching knowledge base...",
@@ -180,7 +178,6 @@
       "loadError": "Failed to load votes"
     },
     "stats": {
-      "title": "Statistics",
       "from": "From",
       "to": "To",
       "refresh": "Refresh",

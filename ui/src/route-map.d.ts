@@ -51,16 +51,16 @@ declare module 'vue-router/auto-routes' {
       Record<never, never>,
       | never
     >,
-    '/admin/stats': RouteRecordInfo<
-      '/admin/stats',
-      '/admin/stats',
+    '/admin/suggestions': RouteRecordInfo<
+      '/admin/suggestions',
+      '/admin/suggestions',
       Record<never, never>,
       Record<never, never>,
       | never
     >,
-    '/admin/suggestions': RouteRecordInfo<
-      '/admin/suggestions',
-      '/admin/suggestions',
+    '/admin/votes': RouteRecordInfo<
+      '/admin/votes',
+      '/admin/votes',
       Record<never, never>,
       Record<never, never>,
       | never
@@ -110,15 +110,15 @@ declare module 'vue-router/auto-routes' {
       views:
         | never
     }
-    'src/pages/admin/stats.vue': {
-      routes:
-        | '/admin/stats'
-      views:
-        | never
-    }
     'src/pages/admin/suggestions.vue': {
       routes:
         | '/admin/suggestions'
+      views:
+        | never
+    }
+    'src/pages/admin/votes.vue': {
+      routes:
+        | '/admin/votes'
       views:
         | never
     }

@@ -281,6 +281,15 @@ but ~11 handler call sites still format inline with `value.and_utc().to_rfc3339(
 the util. (`admin/banners.rs` and `admin/suggestions.rs` format `DateTime<Utc>` via direct
 `.to_rfc3339()` — a different type; leave as-is or extend the util if needed.)
 
+### Admin list pages: content starts under the floating navbar
+
+`AdminPage.vue` renders a floating (absolute) navbar that is `--ui-header-height` (4rem) tall, but
+only the stats page (`/admin`) compensates for it (`pt-(--ui-header-height)` on its filter row). On
+`/admin/votes`, `/admin/banners`, `/admin/suggestions` the body content starts right at the panel
+top and scrolls under the navbar (the body's own `p-4 sm:p-6` only offsets ~16–24px). Verify
+visually and decide: add the same offset/padding to the list pages, or reconsider the
+floating-navbar approach for non-stats admin pages.
+
 ---
 
 ## Testing
