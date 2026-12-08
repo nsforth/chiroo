@@ -17,19 +17,21 @@ function markRead(id: string) {
   }
 }
 
-async function fetchBanners(): Promise<Banner[]> {
+// Returns null on request/parse failure — callers must not treat that as
+// "no banners exist" (it would wipe the read ids from localStorage).
+async function fetchBanners(): Promise<Banner[] | null> {
   let data: unknown
   try {
     data = await apiFetch('/api/banners')
   } catch (error) {
     console.error('failed to load banners', error)
-    return []
+    return null
   }
 
   const parsed = bannerListSchema.safeParse(data)
   if (!parsed.success) {
     console.error('failed to parse banners response', parsed.error)
-    return []
+    return null
   }
 
   return parsed.data.banners
@@ -40,6 +42,8 @@ export function useToastBanners() {
 
   async function load() {
     const data = await fetchBanners()
+    if (data === null) return
+
     banners.value = data
 
     const ids = new Set(data.map((banner) => banner.id))
@@ -65,7 +69,9 @@ export function useModalBanners() {
   const banners = ref<Banner[]>([])
 
   async function load() {
-    banners.value = await fetchBanners()
+    const data = await fetchBanners()
+    if (data === null) return
+    banners.value = data
   }
 
   const modals = computed(() =>
