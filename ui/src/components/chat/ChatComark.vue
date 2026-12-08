@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { onErrorCaptured, ref, shallowRef, watch } from 'vue'
+import { onErrorCaptured, ref, shallowRef } from 'vue'
+import { watchThrottled } from '@vueuse/core'
 import { MarkdownDocument } from '@comark/vue'
 import { createSerializedMarkdownParser } from '@comark/vue/parse'
 import shiki from '@comark/vue/plugins/shiki'
@@ -40,7 +41,9 @@ const parseHighlight = createSerializedMarkdownParser({ plugins: [shiki({ langua
 const parsed = shallowRef<Awaited<ReturnType<typeof parseLight>> | undefined>(undefined)
 const failed = ref(false)
 
-watch(
+const PARSE_THROTTLE_MS = 50
+
+watchThrottled(
   () => [props.value, props.streaming, props.highlight] as const,
   async ([markdown, streaming, highlight]) => {
     const parser = highlight && !streaming ? parseHighlight : parseLight
@@ -54,7 +57,7 @@ watch(
       failed.value = true
     }
   },
-  { immediate: true }
+  { immediate: true, throttle: PARSE_THROTTLE_MS }
 )
 
 onErrorCaptured((err, instance) => {
