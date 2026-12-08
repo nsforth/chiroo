@@ -25,6 +25,7 @@ use chiroo_server::services::knowledge_service::KnowledgeService;
 use chiroo_server::services::prompts::PromptRenderer;
 use chiroo_server::services::scenario_service::ScenarioService;
 use chiroo_server::services::search_service::SearchService;
+use chiroo_server::services::statistics_service::StatisticsService;
 use chiroo_server::services::suggestion_service::SuggestionService;
 use chiroo_server::services::user_service::UserService;
 use chiroo_server::services::vote_service::VoteService;
@@ -170,6 +171,8 @@ fn build_state(app_config: &'static Config, pool: Pool) -> AppState {
 
     let suggestion_service = SuggestionService::new(pool.clone());
 
+    let statistics_service = StatisticsService::new(pool.clone());
+
     let user_service = UserService::new(pool.clone());
 
     let ai_service = AiService::new(
@@ -194,6 +197,7 @@ fn build_state(app_config: &'static Config, pool: Pool) -> AppState {
         knowledge_service,
         search_service,
         suggestion_service,
+        statistics_service,
         qdrant_client,
         embedding_client,
         rerank_client,

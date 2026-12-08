@@ -9,6 +9,7 @@ pub mod prompts;
 pub mod scenario_service;
 pub mod scenarios;
 pub mod search_service;
+pub mod statistics_service;
 pub mod suggestion_service;
 pub mod tools;
 pub mod user_service;

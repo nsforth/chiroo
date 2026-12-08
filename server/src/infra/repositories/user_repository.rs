@@ -2,8 +2,8 @@ use chrono::NaiveDateTime;
 use diesel::deserialize::Queryable;
 use diesel::upsert::excluded;
 use diesel::{
-    Connection, ExpressionMethods, Insertable, OptionalExtension, QueryDsl, RunQueryDsl,
-    Selectable, SelectableHelper,
+    BoolExpressionMethods, Connection, ExpressionMethods, Insertable, OptionalExtension, QueryDsl,
+    RunQueryDsl, Selectable, SelectableHelper,
 };
 use serde::{Deserialize, Serialize};
 use tracing::instrument;
@@ -28,6 +28,7 @@ pub struct UserDb {
     pub avatar_url: Option<String>,
     pub admin: bool,
     pub created_at: NaiveDateTime,
+    pub last_login_at: Option<NaiveDateTime>,
 }
 
 /// The admin flag is intentionally not part of the upsert: new users are
@@ -181,6 +182,34 @@ pub async fn set_admin(
 }
 
 #[instrument(level = "debug", skip(pool))]
+pub async fn set_last_login(
+    pool: &deadpool_diesel::postgres::Pool,
+    id: Uuid,
+    at: NaiveDateTime,
+) -> Result<(), InfraError> {
+    let conn = pool.get().await.map_err(map_infra_error)?;
+    conn.interact(move |conn| {
+        // Monotonic compare-and-set: `last_login_at` may only move forward.
+        // Concurrent logins/refreshes can write out of order; the row-level
+        // predicate (re-evaluated under the row lock) turns a stale write
+        // into a no-op instead of a regression.
+        diesel::update(users::table.filter(users::id.eq(id)))
+            .filter(
+                users::last_login_at
+                    .is_null()
+                    .or(users::last_login_at.lt(at)),
+            )
+            .set(users::last_login_at.eq(at))
+            .execute(conn)
+    })
+    .await
+    .map_err(map_infra_error)?
+    .map_err(map_infra_error)?;
+
+    Ok(())
+}
+
+#[instrument(level = "debug", skip(pool))]
 pub async fn delete_user(
     pool: &deadpool_diesel::postgres::Pool,
     id: Uuid,
@@ -227,6 +256,7 @@ impl From<UserDb> for User {
             avatar_url: db.avatar_url,
             admin: db.admin,
             created_at: db.created_at,
+            last_login_at: db.last_login_at,
         }
     }
 }

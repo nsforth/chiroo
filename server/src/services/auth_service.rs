@@ -219,6 +219,8 @@ impl AuthService {
             )
             .await?;
 
+        self.touch_last_login(session.user_id.0).await;
+
         let auth_user = AuthUser {
             user_id: session.user_id,
             session_id: Some(session.id.0.to_string()),
@@ -257,12 +259,23 @@ impl AuthService {
             )
             .await?;
 
+        self.touch_last_login(session.user_id.0).await;
+
         let auth_user = AuthUser {
             user_id: session.user_id,
             session_id: Some(session.id.0.to_string()),
         };
 
         Ok((cookie_token, auth_user))
+    }
+
+    /// Best-effort `users.last_login_at` update after a successful session
+    /// upsert (login or refresh). A failure here must not break authentication.
+    async fn touch_last_login(&self, user_id: uuid::Uuid) {
+        let at = chrono::Utc::now().naive_utc();
+        if let Err(e) = user_repository::set_last_login(&self.pool, user_id, at).await {
+            warn!(error = e.to_string(), status = "last_login_update_failed");
+        }
     }
 
     async fn verify_access_token(&self, token: &SecretBox<str>) -> TokenStatus<AccessTokenClaims> {

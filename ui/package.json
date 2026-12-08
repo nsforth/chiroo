@@ -17,6 +17,8 @@
     "@nuxt/ui": "^4.7.1",
     "@shikijs/langs": "^4.3.1",
     "@unhead/vue": "^2.1.15",
+    "@unovis/ts": "^1.8.1",
+    "@unovis/vue": "^1.8.1",
     "@vueuse/core": "^14.3.0",
     "ai": "^6.0.177",
     "culori": "^4.0.2",

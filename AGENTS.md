@@ -283,6 +283,7 @@ Canonical non-success/positive tokens (code inventory):
 `"not_found"`, `"started"`, `"completed"`, `"completed_with_errors"`,
 `"index_failed"`, `"qdrant_cleanup_failed"`, `"collection_delete_failed"`,
 `"invalid_token"`, `"refresh_failed"`, `"session_lookup_failed"`, `"user_not_found"`,
+`"last_login_update_failed"`,
 `"openai_api_internal_error"`, `"update_scenario_failed"`, `"cleanup_failed"`,
 `"prompt_rendered"`, `"round_start"`, `"llm_call_start"`, `"llm_call_start_json"`,
 `"llm_call_finish"`, `"llm_call_finish_json"`, `"round_finished"`, `"round_finished_json"`,
@@ -415,6 +416,14 @@ where
 - Prefer: a method that already does what you need over manual code; a `From`/`TryFrom`
   impl over manual field mapping; a dedicated module like `jwk` or `crypto` over ad-hoc
   structs and functions.
+- The same "search what already exists" rule applies inside the repo: before writing a
+  private helper in a handler/service/repository (date parsing/formatting, text handling,
+  crypto, request-parts extraction), check `server/src/utils` first — its `mod.rs`
+  re-exports the shared helpers (`parse_rfc3339`, `parse_optional_rfc3339`, `rfc3339`,
+  `JsonExtractor`, `PathExtractor`, `LogView`, `with_document_title`, plus the `crypto`
+  module: `random_token`, `sha256_hex`, `encrypt`, `decrypt`). Never duplicate them
+  privately. A genuinely new reusable helper goes into the matching `utils` module
+  (re-exported from `utils/mod.rs`), not inline at the call site.
 - If you find yourself writing string splitting, base64, manual JSON digging, or
   match-on-algorithm-enum — stop. Ask: "Does the library already do this?"
 - If you've searched and genuinely found nothing suitable in any existing dependency,
