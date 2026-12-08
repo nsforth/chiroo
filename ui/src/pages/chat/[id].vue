@@ -308,6 +308,7 @@ onMounted(() => {
 
           <UChatPrompt
             v-model="input"
+            :maxrows="30"
             :placeholder="t('placeholders.chatInputPrompt')"
             :error="chat.error"
             variant="subtle"

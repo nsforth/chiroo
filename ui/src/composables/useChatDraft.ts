@@ -1,16 +1,19 @@
 import { ref, watch } from 'vue'
 import { useStorage } from '@vueuse/core'
 
+// An empty draft is stored as `null`: useStorage removes the key instead of
+// writing an empty string, so merely visiting a chat does not leave an empty
+// draft entry in localStorage.
 export function useChatDraft(key: string) {
-  const stored = useStorage(key, '')
-  const input = ref(stored.value)
+  const stored = useStorage<string | null>(key, null)
+  const input = ref(stored.value ?? '')
   let pending: string | null = null
 
   watch(input, (value) => {
-    if (pending === null) stored.value = value
+    if (pending === null) stored.value = value === '' ? null : value
   })
   watch(stored, (value) => {
-    input.value = value
+    input.value = value ?? ''
   })
 
   // Takes the text out of the input and keeps it in storage until the
@@ -27,7 +30,7 @@ export function useChatDraft(key: string) {
   // may have typed a new draft while the request was in flight.
   function commit() {
     pending = null
-    if (input.value === '') stored.value = ''
+    if (input.value === '') stored.value = null
   }
 
   function restore() {

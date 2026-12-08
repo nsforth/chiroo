@@ -24,6 +24,7 @@ const { t } = useI18n()
       autofocus
       autoresize
       :rows="1"
+      :maxrows="30"
       size="xl"
       variant="none"
       :ui="{ base: 'p-0' }"
