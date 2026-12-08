@@ -389,7 +389,7 @@ const getRowId = (row: StatsUserEntry) => row.userId
                     <span class="text-sm font-medium">{{ t('admin.stats.chartChatsByScenario') }}</span>
                     <div
                       v-if="donutRows.length > 0"
-                      class="flex items-center gap-4"
+                      class="flex items-start gap-4"
                     >
                       <div class="w-60 shrink-0">
                         <VisSingleContainer
@@ -409,6 +409,10 @@ const getRowId = (row: StatsUserEntry) => row.userId
                           :key="s.scenario"
                           class="flex items-center gap-2"
                         >
+                          <span
+                            class="size-2 shrink-0 rounded-full"
+                            :style="{ background: s.color }"
+                          />
                           <span class="min-w-0 flex-1">
                             <ModelBadge
                               :model="s.scenario"

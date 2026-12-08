@@ -210,7 +210,7 @@
       "chartChatsByScenario": "Chats by scenario",
       "chartScenarioStatus": "Scenarios: completed vs failed",
       "kbGrowth": "Knowledge base growth",
-      "perUserTitle": "Users by token usage",
+      "perUserTitle": "Top 10 users by token usage",
       "legendChats": "Chats",
       "legendScenarios": "Scenarios",
       "legendTokens": "Tokens",

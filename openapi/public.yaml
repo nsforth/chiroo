@@ -1938,7 +1938,7 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/StatsUserEntry"
-          description: Users with activity in the window, sorted by totalTokens desc
+          description: Top 10 users with activity in the window, sorted by totalTokens desc
         votes:
           $ref: "#/components/schemas/StatsVotes"
         documents:

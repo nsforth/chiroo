@@ -210,7 +210,7 @@
       "chartChatsByScenario": "Чаты по сценариям",
       "chartScenarioStatus": "Сценарии: успешные и проваленные",
       "kbGrowth": "Рост баз знаний",
-      "perUserTitle": "Пользователи по расходу токенов",
+      "perUserTitle": "Топ-10 пользователей по расходу токенов",
       "legendChats": "Чаты",
       "legendScenarios": "Сценарии",
       "legendTokens": "Токены",

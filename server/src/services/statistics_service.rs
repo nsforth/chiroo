@@ -13,6 +13,10 @@ use crate::errors::AppError;
 use crate::infra::repositories::statistics_repository;
 use crate::operation_result::OperationResult;
 
+/// The admin statistics per-user table shows only the top users by token
+/// usage. Hardcoded; the frontend title mentions this number in text.
+const PER_USER_TOP_LIMIT: usize = 10;
+
 #[derive(Clone)]
 pub struct StatisticsService {
     pool: Pool,
@@ -136,7 +140,8 @@ impl StatisticsService {
 
 /// Merge the per-user token and chat aggregations into one row per user:
 /// a user appears if they created chats or ran scenarios in the range.
-/// Sorted by total tokens desc, then username for stability.
+/// Keeps the top `PER_USER_TOP_LIMIT` rows, sorted by total tokens desc,
+/// then username for stability.
 fn merge_per_user(
     token_usages: Vec<UserTokenUsage>,
     chat_counts: Vec<UserChatCount>,
@@ -199,6 +204,7 @@ fn merge_per_user(
             .cmp(&a.total)
             .then_with(|| a.username.cmp(&b.username))
     });
+    rows.truncate(PER_USER_TOP_LIMIT);
     rows
 }
 
@@ -299,6 +305,31 @@ mod tests {
         );
         assert_eq!(merged[0].username, "amy");
         assert_eq!(merged[1].username, "zoe");
+    }
+
+    #[test]
+    fn merge_per_user_keeps_only_top_limit() {
+        let rows: Vec<UserTokenUsage> = (0..12)
+            .map(|i| {
+                token_row(
+                    Uuid::new_v4(),
+                    &format!("user{i:02}"),
+                    (12 - i) as i64 * 100,
+                )
+            })
+            .collect();
+
+        let merged = merge_per_user(rows, vec![]);
+
+        assert_eq!(merged.len(), PER_USER_TOP_LIMIT);
+        assert_eq!(merged[0].username, "user00", "highest total must be first");
+        assert_eq!(merged[PER_USER_TOP_LIMIT - 1].username, "user09");
+        assert!(
+            !merged
+                .iter()
+                .any(|r| r.username == "user10" || r.username == "user11"),
+            "rows beyond the limit must be dropped"
+        );
     }
 
     #[test]
