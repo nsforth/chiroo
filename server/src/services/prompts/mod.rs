@@ -35,6 +35,7 @@ impl From<&KnowledgeBase> for KbContext {
 pub struct TemplateContext {
     pub assistant_name: String,
     pub user_name: String,
+    pub user_username: String,
     pub current_date: String,
     pub question: String,
     pub knowledge_bases: Vec<KbContext>,
@@ -57,6 +58,7 @@ impl PromptRenderer {
         let mut ctx = Context::new();
         ctx.insert("assistant_name", &context.assistant_name);
         ctx.insert("user_name", &context.user_name);
+        ctx.insert("user_username", &context.user_username);
         ctx.insert("current_date", &context.current_date);
         ctx.insert("question", &context.question);
         ctx.insert("knowledge_bases", &context.knowledge_bases);
@@ -101,7 +103,8 @@ mod tests {
     fn test_context() -> TemplateContext {
         TemplateContext {
             assistant_name: "Chiroo".into(),
-            user_name: "Alice".into(),
+            user_name: "Alice Smith".into(),
+            user_username: "asmith".into(),
             current_date: "2026-07-27".into(),
             question: "What is Rust?".into(),
             knowledge_bases: vec![test_kb()],
@@ -120,7 +123,11 @@ mod tests {
             .expect("Failed to render");
         assert!(result.contains("Chiroo"));
         assert!(result.contains("2026-07-27"));
-        assert!(result.contains("Alice"));
+        assert!(result.contains("Alice Smith"));
+        assert!(result.contains("Login (username): asmith"));
+        assert!(result.contains("Display name: Alice Smith"));
+        assert!(result.contains("this is how the user should be addressed"));
+        assert!(result.contains("tool parameter explicitly asks for it"));
     }
 
     #[test]
@@ -132,7 +139,8 @@ mod tests {
         let result = renderer()
             .render_global_system(&ctx)
             .expect("Failed to render");
-        assert!(!result.contains("Alice"));
+        assert!(!result.contains("Display name:"));
+        assert!(result.contains("Login (username): asmith"));
     }
 
     #[test]

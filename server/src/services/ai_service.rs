@@ -410,7 +410,8 @@ async fn run_scenario(
     let start = Utc::now();
     let mut tool_errors = 0usize;
     let definition = scenario_by_name(model).unwrap_or_else(simple);
-    let user_name = user.name.clone().unwrap_or_else(|| user.username.clone());
+    let user_name = user.name.clone().unwrap_or_default();
+    let user_username = user.username.clone();
 
     let scenario_sampling = definition
         .sampling_preset
@@ -426,6 +427,7 @@ async fn run_scenario(
     let ctx = TemplateContext {
         assistant_name,
         user_name,
+        user_username,
         current_date: Utc::now().format("%Y-%m-%d").to_string(),
         question,
         knowledge_bases: kbs.iter().map(KbContext::from).collect(),
