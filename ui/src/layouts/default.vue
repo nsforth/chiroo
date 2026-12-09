@@ -2,7 +2,7 @@
 import { ref, computed, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { useIntervalFn } from '@vueuse/core'
+import { useDocumentVisibility, useIntervalFn } from '@vueuse/core'
 import type { DropdownMenuItem } from '@nuxt/ui'
 import { useChats } from '../composables/useChats'
 import { useUserSession } from '../composables/useUserSession'
@@ -19,6 +19,12 @@ const { groups, fetchChats } = useChats()
 const { renameChat, deleteChat } = useChatActions()
 const { load, toasts, markRead, isToastShown, markToastShown } = useToastBanners()
 
+const documentVisibility = useDocumentVisibility()
+
+function isPageVisible() {
+  return route.path !== '/auth/error' && documentVisibility.value === 'visible'
+}
+
 async function showNewToasts() {
   await load()
   for (const banner of toasts.value) {
@@ -29,12 +35,19 @@ async function showNewToasts() {
 }
 
 useIntervalFn(() => {
-  if (route.path === '/auth/error') return
+  if (!isPageVisible()) return
   void showNewToasts()
 }, 30_000)
 
 watch(() => route.fullPath, () => {
-  if (route.path === '/auth/error') return
+  if (!isPageVisible()) return
+  void showNewToasts()
+})
+
+// Reload banners as soon as the tab becomes visible again, so the user does
+// not have to wait for the next interval tick after switching back.
+watch(documentVisibility, (visibility) => {
+  if (visibility !== 'visible' || route.path === '/auth/error') return
   void showNewToasts()
 })
 
