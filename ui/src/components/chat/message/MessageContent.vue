@@ -101,12 +101,11 @@ const emit = defineEmits<{
           @save="(msg, text) => emit('save', msg, text)"
           @cancel="emit('cancelEdit')"
         />
-        <p
+        <ChatComark
           v-else
-          class="whitespace-pre-wrap"
-        >
-          {{ part.text }}
-        </p>
+          :value="part.text"
+          highlight
+        />
       </template>
     </template>
   </template>
