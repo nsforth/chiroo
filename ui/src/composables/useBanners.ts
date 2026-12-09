@@ -17,24 +17,13 @@ function markRead(id: string) {
   }
 }
 
-// Returns null on request/parse failure — callers must not treat that as
-// "no banners exist" (it would wipe the read ids from localStorage).
-async function fetchBanners(): Promise<Banner[] | null> {
-  let data: unknown
-  try {
-    data = await apiFetch('/api/banners')
-  } catch (error) {
-    console.error('failed to load banners', error)
-    return null
-  }
-
-  const parsed = bannerListSchema.safeParse(data)
-  if (!parsed.success) {
-    console.error('failed to parse banners response', parsed.error)
-    return null
-  }
-
-  return parsed.data.banners
+// Throws on request/parse failure — callers decide how to handle it
+// (the polling composable logs to console only). Returning an empty list
+// instead would be indistinguishable from "no banners exist" and would wipe
+// the read ids from localStorage.
+async function fetchBanners(): Promise<Banner[]> {
+  const data: unknown = await apiFetch('/api/banners')
+  return bannerListSchema.parse(data).banners
 }
 
 export function useToastBanners() {
@@ -42,7 +31,6 @@ export function useToastBanners() {
 
   async function load() {
     const data = await fetchBanners()
-    if (data === null) return
 
     banners.value = data
 
@@ -69,9 +57,7 @@ export function useModalBanners() {
   const banners = ref<Banner[]>([])
 
   async function load() {
-    const data = await fetchBanners()
-    if (data === null) return
-    banners.value = data
+    banners.value = await fetchBanners()
   }
 
   const modals = computed(() =>

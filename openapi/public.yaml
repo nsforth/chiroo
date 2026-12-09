@@ -969,6 +969,63 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
 
+  /api/admin/users:
+    get:
+      tags: [admin]
+      operationId: listUsers
+      summary: List users (admin only)
+      description: |
+        Paginated list of all users. Supports a case-insensitive substring
+        search (`q`) across username, name, email and SSO id, and single-column
+        sorting (`sortBy` + `sortOrder`). Returns 403 for non-admin users.
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 25
+          description: Page size; values above 100 are silently clamped to 100
+        - name: q
+          in: query
+          description: Case-insensitive substring search over username, name, email and SSO id
+          schema:
+            type: string
+        - name: sortBy
+          in: query
+          schema:
+            type: string
+            enum: [username, email, ssoId, admin, createdAt, lastLoginAt]
+            default: username
+        - name: sortOrder
+          in: query
+          schema:
+            type: string
+            enum: [asc, desc]
+            default: asc
+      responses:
+        "200":
+          description: Page of users
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserPageResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
   /api/admin/stats:
     get:
       tags: [admin]
@@ -1914,6 +1971,50 @@ components:
         isUpvoted:
           type: boolean
           description: true = like, false = dislike
+
+    # ── Admin users ────────────────────────────────────────────────────────
+    UserPageResponse:
+      type: object
+      required: [items, total]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminUserResponse"
+        total:
+          type: integer
+          format: int64
+          description: Total number of users matching the search filter
+    AdminUserResponse:
+      type: object
+      required: [id, username, ssoId, admin, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        username:
+          type: string
+        name:
+          type: string
+          nullable: true
+        email:
+          type: string
+          nullable: true
+        ssoId:
+          type: string
+          description: SSO identity id (the OIDC `sub` claim)
+        avatarUrl:
+          type: string
+          nullable: true
+        admin:
+          type: boolean
+        createdAt:
+          type: string
+          description: RFC 3339
+        lastLoginAt:
+          type: string
+          nullable: true
+          description: RFC 3339
 
     # ── Statistics (admin) ────────────────────────────────────────────────
     StatsResponse:

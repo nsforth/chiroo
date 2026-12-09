@@ -2,7 +2,7 @@
 import { ref, computed, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { useDocumentVisibility, useIntervalFn } from '@vueuse/core'
+import { useVisibleBackgroundPolling } from '../composables/useVisibleBackgroundPolling'
 import type { DropdownMenuItem } from '@nuxt/ui'
 import { useChats } from '../composables/useChats'
 import { useUserSession } from '../composables/useUserSession'
@@ -19,13 +19,8 @@ const { groups, fetchChats } = useChats()
 const { renameChat, deleteChat } = useChatActions()
 const { load, toasts, markRead, isToastShown, markToastShown } = useToastBanners()
 
-const documentVisibility = useDocumentVisibility()
-
-function isPageVisible() {
-  return route.path !== '/auth/error' && documentVisibility.value === 'visible'
-}
-
 async function showNewToasts() {
+  if (route.path === '/auth/error') return
   await load()
   for (const banner of toasts.value) {
     if (isToastShown(banner.id)) continue
@@ -34,26 +29,15 @@ async function showNewToasts() {
   }
 }
 
-useIntervalFn(() => {
-  if (!isPageVisible()) return
-  void showNewToasts()
-}, 30_000)
+// Poll banners only while the tab/window is active; errors are console-only.
+useVisibleBackgroundPolling(showNewToasts, 30_000)
 
 watch(() => route.fullPath, () => {
-  if (!isPageVisible()) return
-  void showNewToasts()
-})
-
-// Reload banners as soon as the tab becomes visible again, so the user does
-// not have to wait for the next interval tick after switching back.
-watch(documentVisibility, (visibility) => {
-  if (visibility !== 'visible' || route.path === '/auth/error') return
-  void showNewToasts()
+  void showNewToasts().catch((error) => console.error('failed to load banners', error))
 })
 
 if (route.path !== '/auth/error') {
   await fetchSession()
-  void showNewToasts()
   try {
     await fetchChats()
   } catch {

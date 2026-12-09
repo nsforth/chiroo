@@ -73,6 +73,8 @@ async function showBannerModals() {
     await load()
     if (modals.value.length === 0) return
     await showNextBannerModal()
+  } catch (error) {
+    console.error('failed to load banner modals', error)
   } finally {
     modalChainBusy.value = false
   }

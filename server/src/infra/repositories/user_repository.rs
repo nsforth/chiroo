@@ -1,5 +1,7 @@
 use chrono::NaiveDateTime;
-use diesel::deserialize::Queryable;
+use diesel::deserialize::{Queryable, QueryableByName};
+use diesel::prelude::Column;
+use diesel::sql_types::{BigInt, Nullable, Text};
 use diesel::upsert::excluded;
 use diesel::{
     BoolExpressionMethods, Connection, ExpressionMethods, Insertable, OptionalExtension, QueryDsl,
@@ -9,13 +11,12 @@ use serde::{Deserialize, Serialize};
 use tracing::instrument;
 use uuid::Uuid;
 
-use crate::domain::models::user::User;
-use crate::domain::models::user::UserId;
+use crate::domain::models::user::{SortDirection, User, UserId, UserSortField};
 use crate::infra::db::schema::chats;
 use crate::infra::db::schema::users;
 use crate::infra::errors::{map_infra_error, InfraError};
 
-#[derive(Serialize, Queryable, Selectable)]
+#[derive(Serialize, Queryable, Selectable, QueryableByName)]
 #[diesel(table_name = users)]
 #[diesel(check_for_backend(diesel::pg::Pg))]
 pub struct UserDb {
@@ -151,6 +152,98 @@ pub async fn find_by_username(
                 .first(conn)
                 .optional()
         })
+        .await
+        .map_err(map_infra_error)?
+        .map_err(map_infra_error)?;
+
+    Ok(res)
+}
+
+/// Search predicate shared by the list and count queries of
+/// [`list_paginated`]: a case-insensitive substring match over the
+/// searchable user fields. A NULL pattern (no search term) matches every
+/// row. The pattern arrives as bound parameter `$1`.
+const USER_SEARCH_WHERE: &str = "($1 IS NULL
+         OR username ILIKE $1
+         OR name ILIKE $1
+         OR email ILIKE $1
+         OR sso_id ILIKE $1)";
+
+/// Internal SQL projection for the user count of [`list_paginated`].
+#[derive(QueryableByName)]
+struct UserCountRow {
+    #[diesel(sql_type = BigInt)]
+    count: i64,
+}
+
+/// Maps the domain sort enums to their column names, taken from the Diesel
+/// schema via `Column::NAME` — the schema is the source of truth, so renaming
+/// a column breaks this match at compile time instead of at query runtime.
+/// The names are static, so substituting them into the query text is safe;
+/// user input reaches the SQL only through bound parameters.
+fn sort_column_sql(field: UserSortField) -> &'static str {
+    match field {
+        UserSortField::Username => users::username::NAME,
+        UserSortField::Email => users::email::NAME,
+        UserSortField::SsoId => users::sso_id::NAME,
+        UserSortField::Admin => users::admin::NAME,
+        UserSortField::CreatedAt => users::created_at::NAME,
+        UserSortField::LastLoginAt => users::last_login_at::NAME,
+    }
+}
+
+fn sort_direction_sql(dir: SortDirection) -> &'static str {
+    match dir {
+        SortDirection::Asc => "ASC",
+        SortDirection::Desc => "DESC",
+    }
+}
+
+/// Paginated user list with an optional case-insensitive substring search
+/// (`ILIKE %query%` over username, name, email and SSO id) and a single sort
+/// column with direction. Returns the page rows and the total row count
+/// (matching the search filter, for pagination).
+#[instrument(level = "debug", skip(pool))]
+pub async fn list_paginated(
+    pool: &deadpool_diesel::postgres::Pool,
+    query: Option<String>,
+    sort_field: UserSortField,
+    sort_dir: SortDirection,
+    limit: i64,
+    offset: i64,
+) -> Result<(Vec<UserDb>, i64), InfraError> {
+    let column = sort_column_sql(sort_field);
+    let direction = sort_direction_sql(sort_dir);
+    let pattern = query.map(|q| format!("%{}%", q));
+
+    let conn = pool.get().await.map_err(map_infra_error)?;
+    let res = conn
+        .interact(
+            move |conn| -> Result<(Vec<UserDb>, i64), diesel::result::Error> {
+                // `id` breaks ties for deterministic pagination.
+                let rows = diesel::sql_query(format!(
+                    "SELECT id, sso_id, sso_provider, name, username, email,
+                        avatar_url, admin, created_at, last_login_at
+                 FROM users
+                 WHERE {USER_SEARCH_WHERE}
+                 ORDER BY {column} {direction}, id {direction}
+                 LIMIT $2 OFFSET $3"
+                ))
+                .bind::<Nullable<Text>, _>(pattern.clone())
+                .bind::<BigInt, _>(limit)
+                .bind::<BigInt, _>(offset)
+                .load::<UserDb>(conn)?;
+
+                let total = diesel::sql_query(format!(
+                    "SELECT COUNT(*) AS count FROM users WHERE {USER_SEARCH_WHERE}"
+                ))
+                .bind::<Nullable<Text>, _>(pattern)
+                .get_result::<UserCountRow>(conn)?
+                .count;
+
+                Ok((rows, total))
+            },
+        )
         .await
         .map_err(map_infra_error)?
         .map_err(map_infra_error)?;

@@ -2,7 +2,7 @@ use tracing::{info, instrument, warn};
 
 use deadpool_diesel::postgres::Pool;
 
-use crate::domain::models::user::{User, UserId};
+use crate::domain::models::user::{SortDirection, User, UserId, UserSortField};
 use crate::errors::AppError;
 use crate::infra::repositories::user_repository;
 use crate::operation_result::OperationResult;
@@ -38,6 +38,38 @@ impl UserService {
             .ok_or_else(|| AppError::NotFound("User not found".into()));
         match &result {
             Ok(_) => info!(status = result.status()),
+            Err(e) => warn!(error = e.to_string(), status = result.status()),
+        }
+        result
+    }
+
+    /// Paginated user list for the admin panel: optional case-insensitive
+    /// substring search over username, name, email and SSO id, plus a single
+    /// sort column with direction. `page_size` is clamped to 1..=100.
+    #[instrument(skip(self))]
+    pub async fn list_users(
+        &self,
+        page: u32,
+        page_size: u32,
+        query: Option<String>,
+        sort_field: UserSortField,
+        sort_dir: SortDirection,
+    ) -> Result<(Vec<User>, i64), AppError> {
+        let page_size = page_size.clamp(1, 100) as i64;
+        let offset = (page.saturating_sub(1) as i64) * page_size;
+        let result = user_repository::list_paginated(
+            &self.pool, query, sort_field, sort_dir, page_size, offset,
+        )
+        .await
+        .map(|(rows, total)| {
+            let users = rows.into_iter().map(User::from).collect::<Vec<User>>();
+            (users, total)
+        })
+        .map_err(AppError::from);
+        match &result {
+            Ok((users, total)) => {
+                info!(count = users.len(), total = total, status = result.status())
+            },
             Err(e) => warn!(error = e.to_string(), status = result.status()),
         }
         result
@@ -305,6 +337,122 @@ mod integration {
                 .is_none(),
             "chat should be removed with purge"
         );
+    }
+
+    #[tokio::test]
+    #[ignore = "requires Postgres"]
+    async fn list_users_filters_sorts_and_paginates() {
+        let pool = get_or_create_test_pool().await;
+        let service = make_service(&pool);
+
+        // A unique token isolates these users from other tests that create
+        // users concurrently in the shared test database, so every assertion
+        // below operates on a stable, controlled set.
+        let token = format!("lstest-{}", Uuid::new_v4());
+        let suffixes = ["ccc", "aaa", "bbb"];
+        let mut created = Vec::new();
+        for suffix in suffixes {
+            let user = service
+                .create_user(
+                    &format!("{}-sso-{}", token, suffix),
+                    "oidc",
+                    &format!("{}-{}", token, suffix),
+                    Some(&format!("{} {}", token, suffix)),
+                    Some(&format!("{}-{}@example.com", token, suffix)),
+                )
+                .await
+                .expect("create_user");
+            created.push(user);
+        }
+        let username = |suffix: &str| format!("{}-{}", token, suffix);
+
+        // Search by the shared token matches exactly the three controlled
+        // users (via username/email/sso_id), ordered by username ascending.
+        let (found, total) = service
+            .list_users(
+                1,
+                10,
+                Some(token.clone()),
+                UserSortField::Username,
+                SortDirection::Asc,
+            )
+            .await
+            .expect("list_users by token");
+        assert_eq!(total, 3, "the search filter must scope the total count");
+        let found_names: Vec<String> = found.iter().map(|u| u.username.clone()).collect();
+        assert_eq!(
+            found_names,
+            vec![username("aaa"), username("bbb"), username("ccc")],
+            "username asc must order the controlled users"
+        );
+
+        // Descending flips the order.
+        let (found_desc, _) = service
+            .list_users(
+                1,
+                10,
+                Some(token.clone()),
+                UserSortField::Username,
+                SortDirection::Desc,
+            )
+            .await
+            .expect("list_users desc");
+        let desc_names: Vec<String> = found_desc.iter().map(|u| u.username.clone()).collect();
+        assert_eq!(
+            desc_names,
+            vec![username("ccc"), username("bbb"), username("aaa")],
+            "username desc must flip the order"
+        );
+
+        // Search by display name matches a single user.
+        let (found_by_name, _) = service
+            .list_users(
+                1,
+                10,
+                Some(format!("{} aaa", token)),
+                UserSortField::Username,
+                SortDirection::Asc,
+            )
+            .await
+            .expect("list_users by name");
+        assert_eq!(found_by_name.len(), 1);
+        assert_eq!(found_by_name[0].username, username("aaa"));
+
+        // Pagination within the filtered set: a page of size 1 returns one row
+        // and the full total, and the offset advances through the ordered set.
+        let (page1, page_total) = service
+            .list_users(
+                1,
+                1,
+                Some(token.clone()),
+                UserSortField::Username,
+                SortDirection::Asc,
+            )
+            .await
+            .expect("list_users page 1");
+        assert_eq!(page1.len(), 1);
+        assert_eq!(page_total, 3);
+        assert_eq!(page1[0].username, username("aaa"));
+
+        let (page2, _) = service
+            .list_users(
+                2,
+                1,
+                Some(token.clone()),
+                UserSortField::Username,
+                SortDirection::Asc,
+            )
+            .await
+            .expect("list_users page 2");
+        assert_eq!(page2.len(), 1);
+        assert_eq!(page2[0].username, username("bbb"));
+
+        for user in created {
+            service
+                .delete_user(user.id, false)
+                .await
+                .expect("delete_user");
+        }
     }
 
     #[tokio::test]

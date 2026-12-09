@@ -1,4 +1,5 @@
 use std::fmt;
+use std::str::FromStr;
 
 use chrono::NaiveDateTime;
 use uuid::Uuid;
@@ -30,6 +31,55 @@ impl User {
     /// The user's login in the `{sso_provider}/{username}` form.
     pub fn login(&self) -> String {
         format!("{}/{}", self.sso_provider, self.username)
+    }
+}
+
+/// Sortable columns of the users table (admin list). Parsed from the
+/// camelCase `sortBy` query parameter values; unknown values are rejected
+/// at the handler.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UserSortField {
+    Username,
+    Email,
+    SsoId,
+    Admin,
+    CreatedAt,
+    LastLoginAt,
+}
+
+impl FromStr for UserSortField {
+    type Err = ();
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s {
+            "username" => Ok(Self::Username),
+            "email" => Ok(Self::Email),
+            "ssoId" => Ok(Self::SsoId),
+            "admin" => Ok(Self::Admin),
+            "createdAt" => Ok(Self::CreatedAt),
+            "lastLoginAt" => Ok(Self::LastLoginAt),
+            _ => Err(()),
+        }
+    }
+}
+
+/// Sort direction of a sorted list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum SortDirection {
+    #[default]
+    Asc,
+    Desc,
+}
+
+impl FromStr for SortDirection {
+    type Err = ();
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s {
+            "asc" => Ok(Self::Asc),
+            "desc" => Ok(Self::Desc),
+            _ => Err(()),
+        }
     }
 }
 

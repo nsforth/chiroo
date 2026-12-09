@@ -6,6 +6,7 @@ use crate::handlers::admin::suggestions::{
     create_suggestion, delete_suggestion, list_suggestions as list_admin_suggestions,
     update_suggestion,
 };
+use crate::handlers::admin::users::list_users;
 use crate::handlers::admin::votes::list_votes;
 use crate::handlers::auth::{login, oidc_callback};
 use crate::handlers::banners::list_banners;
@@ -46,6 +47,7 @@ pub fn app_router(state: AppState) -> Router {
     let kb_router = kb_router();
 
     let admin_router = Router::new()
+        .route("/users", get(list_users))
         .route("/votes", get(list_votes))
         .route("/stats", get(get_stats))
         .route("/banners", get(list_admin_banners))

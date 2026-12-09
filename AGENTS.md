@@ -110,6 +110,13 @@ name differs from the config key) and, if it has a default, a line in
 
 - Always use `NOT NULL` unless the column is genuinely optional.
 - Use `JSON` not `JSONB`.
+- When raw SQL needs a column name as a *value* (e.g. a runtime-selected `ORDER BY`
+  column the typed DSL can't express), take it from the Diesel schema via `Column::NAME`
+  (`use diesel::prelude::Column;` → `users::username::NAME`), not a hand-written string
+  literal — the schema is the source of truth, so a renamed column breaks the call site at
+  compile time instead of at query runtime. Column names written inline in static SQL text
+  (SELECT lists, fixed WHERE clauses) stay plain literals; interpolating `::NAME` there
+  only hurts readability.
 
 ## Scenarios & rounds (domain + storage)
 

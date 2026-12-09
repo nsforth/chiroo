@@ -6,7 +6,8 @@
     "failedToSaveVote": "Failed to save vote",
     "failedToRenameChat": "Failed to rename chat",
     "failedToDeleteChat": "Failed to delete chat",
-    "authFailed": "Authentication failed"
+    "authFailed": "Authentication failed",
+  "versionStale": "A new version is available, but the page did not update automatically. Please reload the page manually."
   },
   "buttons": {
     "newChat": "New chat",
@@ -117,7 +118,8 @@
       "votes": "Votes",
       "banners": "Banners",
       "suggestions": "Suggestions",
-      "stats": "Statistics"
+      "stats": "Statistics",
+      "users": "Users"
     },
     "forbidden": "You don't have permission to view this page.",
     "banners": {
@@ -176,6 +178,20 @@
       "untitled": "Untitled",
       "empty": "No votes yet",
       "loadError": "Failed to load votes"
+    },
+    "users": {
+      "searchPlaceholder": "Search by username, name, email or sub...",
+      "refresh": "Refresh",
+      "colUser": "User",
+      "colEmail": "Email",
+      "colSub": "Sub",
+      "colRole": "Role",
+      "colCreated": "Created",
+      "colLastLogin": "Last login",
+      "admin": "Admin",
+      "user": "User",
+      "empty": "No users found",
+      "loadError": "Failed to load users"
     },
     "stats": {
       "from": "From",

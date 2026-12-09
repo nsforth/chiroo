@@ -4,6 +4,11 @@ WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile
 COPY . .
+# Build version baked into the bundle and emitted as version.json (see
+# vite.config.ts). CI passes the git SHA via --build-arg; without it the
+# build timestamp is used.
+ARG VITE_APP_VERSION
+ENV VITE_APP_VERSION=${VITE_APP_VERSION}
 RUN pnpm build
 
 FROM docker.io/nginx:stable

@@ -6,12 +6,16 @@ import { useI18n } from 'vue-i18n'
 import { getNuxtUiLocale } from './plugins/i18n'
 import { useBranding } from './composables/useBranding'
 import { useStorageSyncRef } from './composables/useStorageSyncRef'
+import { useVersionCheck } from './composables/useVersionCheck'
 import { mixHex } from './utils/color'
 import { bootFailed } from './boot'
 import BootError from './components/BootError.vue'
 
 const colorMode = useColorMode()
 const { branding } = useBranding()
+
+// Reload the page when the static server serves a newer frontend build.
+useVersionCheck()
 
 const palette = computed(() => branding.value?.colors ?? null)
 const themeColor = computed(() => {
