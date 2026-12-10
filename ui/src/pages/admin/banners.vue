@@ -186,7 +186,7 @@ async function deleteBanner(banner: Banner) {
           <template #icon-cell="{ row }">
             <UIcon
               v-if="row.original.icon"
-              :name="BANNER_TOAST_ICONS[row.original.icon]"
+              :name="BANNER_TOAST_ICONS[row.original.icon as keyof typeof BANNER_TOAST_ICONS]"
               class="size-4 text-muted"
             />
             <span

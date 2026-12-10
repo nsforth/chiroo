@@ -20,8 +20,9 @@ import type {
 
 declare module 'vue-router' {
   interface TypesConfig {
-    ParamParsers:
-      | never
+    _ParamParsers: {}
+    RouteNamedMap: import('vue-router/auto-routes').RouteNamedMap
+    _RouteFileInfoMap: import('vue-router/auto-routes')._RouteFileInfoMap
   }
 }
 
@@ -104,11 +105,15 @@ declare module 'vue-router/auto-routes' {
         | '/'
       views:
         | never
+      pathParamNames:
+        | never
     }
     'src/pages/admin/index.vue': {
       routes:
         | '/admin/'
       views:
+        | never
+      pathParamNames:
         | never
     }
     'src/pages/admin/banners.vue': {
@@ -116,11 +121,15 @@ declare module 'vue-router/auto-routes' {
         | '/admin/banners'
       views:
         | never
+      pathParamNames:
+        | never
     }
     'src/pages/admin/suggestions.vue': {
       routes:
         | '/admin/suggestions'
       views:
+        | never
+      pathParamNames:
         | never
     }
     'src/pages/admin/users.vue': {
@@ -128,11 +137,15 @@ declare module 'vue-router/auto-routes' {
         | '/admin/users'
       views:
         | never
+      pathParamNames:
+        | never
     }
     'src/pages/admin/votes.vue': {
       routes:
         | '/admin/votes'
       views:
+        | never
+      pathParamNames:
         | never
     }
     'src/pages/auth/error.vue': {
@@ -140,12 +153,16 @@ declare module 'vue-router/auto-routes' {
         | '/auth/error'
       views:
         | never
+      pathParamNames:
+        | never
     }
     'src/pages/chat/[id].vue': {
       routes:
         | '/chat/[id]'
       views:
         | never
+      pathParamNames:
+        | 'id'
     }
   }
 

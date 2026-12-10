@@ -104,10 +104,16 @@ defineShortcuts({
 </script>
 
 <template>
-  <div v-if="route.path === '/auth/error'" class="min-h-screen flex items-center justify-center">
+  <div
+    v-if="route.path === '/auth/error'"
+    class="min-h-screen flex items-center justify-center"
+  >
     <RouterView />
   </div>
-  <UDashboardGroup v-else unit="rem">
+  <UDashboardGroup
+    v-else
+    unit="rem"
+  >
     <UDashboardSidebar
       id="default"
       v-model:open="sidebarOpen"
