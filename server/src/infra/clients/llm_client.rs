@@ -1272,6 +1272,17 @@ mod tests {
     };
     use crate::domain::models::sampling::SamplingParams;
     use crate::domain::models::stream_event::MessageStreamEvent;
+
+    /// Base URL of the local LLM server used by the ignored integration tests.
+    fn test_llm_base_url() -> String {
+        std::env::var("TEST_LLM_BASE_URL")
+            .unwrap_or_else(|_| "http://127.0.0.1:8888/v1".to_string())
+    }
+
+    /// Model id served by the local LLM server used by the ignored integration tests.
+    fn test_llm_model() -> String {
+        std::env::var("TEST_LLM_MODEL").unwrap_or_else(|_| "Qwen4-35B".to_string())
+    }
     use crate::domain::models::token_usage::TokenUsage;
     use crate::domain::models::tool::{LLMTool, ToolExecution};
     use crate::infra::clients::llm_client::{Accumulator, CustomDelta, LlmClient, RunRoundParams};
@@ -1332,15 +1343,15 @@ mod tests {
     }
 
     #[tokio::test]
-    #[ignore = "requires local LLM at http://127.0.0.1:11434/v1"]
+    #[ignore = "requires a local LLM server (see TEST_LLM_BASE_URL / TEST_LLM_MODEL)"]
     async fn round_with_sample_tool_and_reasoning() {
         let config = OpenAIConfig::new()
-            .with_api_base("http://127.0.0.1:11434/v1")
+            .with_api_base(test_llm_base_url())
             .with_api_key("not-needed");
 
         let client = LlmClient::new(
             async_openai::Client::with_config(config),
-            "Qwen3.8-27B".into(),
+            test_llm_model().into(),
             true,
         );
 
@@ -1504,15 +1515,15 @@ mod tests {
     }
 
     #[tokio::test]
-    #[ignore = "requires local LLM at http://127.0.0.1:11434/v1"]
+    #[ignore = "requires a local LLM server (see TEST_LLM_BASE_URL / TEST_LLM_MODEL)"]
     async fn round_with_reasoning_effort_none_emits_no_reasoning() {
         let config = OpenAIConfig::new()
-            .with_api_base("http://127.0.0.1:11434/v1")
+            .with_api_base(test_llm_base_url())
             .with_api_key("not-needed");
 
         let client = LlmClient::new(
             async_openai::Client::with_config(config),
-            "Qwen3.8-27B".into(),
+            test_llm_model().into(),
             true,
         );
 

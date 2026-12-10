@@ -1,0 +1,15 @@
+# Convenience alias for test coverage (requires: rustup component add llvm-tools-preview
+# and cargo install cargo-llvm-cov).
+#
+# Usage (from server/):
+#   cargo cov            — run ALL tests — unit AND integration (the alias forwards
+#                          `-- --include-ignored` to the test runner) — and print the
+#                          combined coverage report (regions/functions/lines).
+#                          Integration tests need PostgreSQL (TEST_DATABASE_URL) and a
+#                          local LLM server (TEST_LLM_BASE_URL / TEST_LLM_MODEL);
+#                          see the "Testing & coverage" section in the root AGENTS.md.
+#   cargo cov --html     — same, plus an HTML report at target/llvm-cov/html/index.html
+#   cargo cov -- --test-threads=4
+#                         — extra flags are forwarded to the test runner as well
+[alias]
+cov = ["llvm-cov", "--", "--include-ignored"]

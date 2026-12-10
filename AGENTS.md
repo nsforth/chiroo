@@ -415,6 +415,48 @@ where
 
 - After making changes to Rust code under `server/` and verifying it compiles (`cargo check`), always run `cargo fmt` in the `server/` directory.
 
+## Testing & coverage (server)
+
+All backend tests live in-module (`#[cfg(test)] mod tests` inside `server/src/**`); there is no
+`server/tests/` directory. Run them from `server/`:
+
+- `cargo test` — unit tests only. Tests that need external services are marked
+  `#[ignore = "..."]` and are skipped.
+- `cargo test -- --ignored` — integration tests only (the ignored ones).
+- `cargo test -- --include-ignored` — everything in one run.
+
+Integration tests require two external services:
+
+- **PostgreSQL** for the DB-backed tests (services/repositories). Connection comes from
+  `TEST_DATABASE_URL`; default `postgres://chiroo:1234@127.0.0.1/chiroo_tests`. Migrations are
+  applied automatically on first use.
+- **A local LLM server** (OpenAI-compatible, e.g. llama.cpp) for the `llm_client` round tests
+  (tool-call loop, reasoning). Base URL and model come from `TEST_LLM_BASE_URL` (default
+  `http://127.0.0.1:8888/v1`) and `TEST_LLM_MODEL` (default `Qwen4-35B`). The model must support
+  tool calls and emit `reasoning_content`.
+
+### Coverage
+
+Coverage is measured with `cargo-llvm-cov`; an alias is configured in `server/.cargo/config.toml`
+that already forwards `-- --include-ignored`, so one command runs unit + integration tests and
+prints the combined report:
+
+```bash
+cargo cov            # run ALL tests (unit + integration) + combined report
+cargo cov --html     # same, plus an HTML report at target/llvm-cov/html/index.html
+cargo cov -- --test-threads=4
+                     # extra flags after -- are forwarded to the test runner
+```
+
+One-time setup on a new machine:
+
+```bash
+rustup component add llvm-tools-preview
+cargo install cargo-llvm-cov
+```
+
+Reports are written to `server/target/llvm-cov/` (gitignored).
+
 ## Code rules
 
 - Before writing a manual implementation of anything — parsing, conversion, verification,
