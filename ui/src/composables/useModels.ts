@@ -3,8 +3,8 @@ import { createSharedComposable } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { z } from 'zod'
 import { apiFetch } from '../api'
-import { iconByName, type ModelOption } from '../../shared/utils/models'
-import { modelSchema, type ApiModel } from '../types/models'
+import { iconByName } from '../utils/models'
+import { modelSchema, type ApiModel, type ModelOption } from '../types/models'
 
 export const useModels = createSharedComposable(() => {
   const { t, te } = useI18n()

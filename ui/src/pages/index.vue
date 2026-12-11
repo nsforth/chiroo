@@ -16,7 +16,7 @@ import BannerModal from '../components/BannerModal.vue'
 import { useBranding } from '../composables/useBranding'
 import { chatListItemSchema } from '../types/chats'
 import type { Suggestion } from '../types/suggestions'
-import type { ModelOption } from '../../shared/utils/models'
+import type { ModelOption } from '../types/models'
 
 const { branding } = useBranding()
 

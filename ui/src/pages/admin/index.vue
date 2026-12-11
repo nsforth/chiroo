@@ -1,15 +1,17 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import {
-  VisAxis,
-  VisDonut,
-  VisGroupedBar,
-  VisLine,
-  VisSingleContainer,
-  VisStackedBar,
-  VisXYContainer
-} from '@unovis/vue'
+// Deep imports per component: importing from the '@unovis/vue' barrel pulls in
+// every component, including the map ones (leaflet-map / topojson-map), which
+// drag maplibre-gl (and its worker chunk) into the build even though no map
+// is used. The per-component entry points keep the map code out of the graph.
+import VisAxis from '@unovis/vue/components/axis'
+import VisDonut from '@unovis/vue/components/donut'
+import VisGroupedBar from '@unovis/vue/components/grouped-bar'
+import VisLine from '@unovis/vue/components/line'
+import VisStackedBar from '@unovis/vue/components/stacked-bar'
+import VisSingleContainer from '@unovis/vue/containers/single-container'
+import VisXYContainer from '@unovis/vue/containers/xy-container'
 import { useStats, COLORS } from '../../composables/useStats'
 import type { StatsUserEntry } from '../../types/stats'
 

@@ -6,3 +6,12 @@ export const modelSchema = z.object({
   iconUrl: z.string().nullish(),
 })
 export type ApiModel = z.infer<typeof modelSchema>
+
+/** UI-side model option (localized label + resolved icon), built from ApiModel. */
+export interface ModelOption {
+  label: string
+  value: string
+  icon: string
+  iconUrl?: string
+  description?: string
+}
