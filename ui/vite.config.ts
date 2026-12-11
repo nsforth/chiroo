@@ -4,7 +4,7 @@ import { resolve } from 'node:path'
 import { defineConfig, type Plugin } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import vueRouter from 'vue-router/vite'
-import vueLayouts from 'vite-plugin-vue-layouts'
+import vueLayouts from 'vite-plugin-vue-layouts-next'
 import ui from '@nuxt/ui/vite'
 
 // Frontend build version. CI sets VITE_APP_VERSION (e.g. the git SHA); without

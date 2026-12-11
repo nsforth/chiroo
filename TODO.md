@@ -261,7 +261,7 @@ banners) off the error page: on it, every 401 triggers `loginAndRedirect` → a 
 
 Proposed fix: take the page out of the default layout instead of special-casing it — a dedicated
 `blank` layout (more standalone pages are expected to fall into this category: invite, offline,
-...). `vite-plugin-vue-layouts` supports per-page layouts via a `<route lang="ts">` block
+...). `vite-plugin-vue-layouts-next` supports per-page layouts via a `<route lang="ts">` block
 (`layout: 'blank'`), verified in the plugin source.
 - `src/layouts/blank.vue` (new): the `min-h-screen flex items-center justify-center` wrapper around
   `<RouterView />`, moved out of `default.vue`.
@@ -290,6 +290,21 @@ top and scrolls under the navbar (the body's own `p-4 sm:p-6` only offsets ~16�
 visually and decide: add the same offset/padding to the list pages, or reconsider the
 floating-navbar approach for non-stats admin pages.
 
+### TypeScript 7 (blocked upstream — stay on 6.0 for now)
+
+TS 7.0 is the native Go compiler (tsgo) shipped as the `typescript` package, but it exposes no
+classic programmatic API (only `{version}` + unstable entry points), and Microsoft's official
+position is that Vue/MDX/Astro/Svelte projects must stay on TypeScript 6.0 until TS 7.1. Blockers:
+`vue-tsc` 3.x calls the classic API and breaks on TS 7 (vuejs/language-tools#6124, #6156; the Vue
+content mapper, PR #6170, is open/alpha); `typescript-eslint` 8.x has peer `typescript <6.1.0` and
+its experimental tsgo backend requires 7.1. Our tsconfig already meets TS 6/7 requirements (explicit
+`types`/`rootDir`, no `baseUrl`, `bundler` resolution, strict), so `vite build` is unaffected either
+way. **Trigger to revisit:** TS 7.1 stable + vue-tsc v4 with the Vue content mapper + a
+typescript-eslint release with a stable tsgo backend. Then: bump `typescript`, `vue-tsc`,
+`typescript-eslint` (no tsconfig changes expected) and re-run typecheck/lint, watching for
+`stableTypeOrdering` reordering, template-literal types on Unicode code points, and DOM lib
+changes.
+
 ---
 
 ## Testing
@@ -313,6 +328,7 @@ Needs a local Keycloak instance; `#[ignore]`.
 ### HTTP-level e2e tests
 
 Zero coverage at the handler layer. Candidates: POST `/api/chats` → SSE chunk contract
-(ordering + strictObject compatibility with the frontend schema), auth login → callback →
+(ordering + chunk-schema compatibility with the frontend — `ai` v7 validates chunks with
+`z.looseObject`, so extra fields are tolerated), auth login → callback →
 cookies, middleware expired-refresh + CSRF failures, internal API 400s on bad `indexes` /
 document metadata.
