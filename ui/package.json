@@ -10,7 +10,7 @@
     "typecheck": "vue-tsc -p ./tsconfig.app.json"
   },
   "dependencies": {
-    "@ai-sdk/vue": "^3.0.177",
+    "@ai-sdk/vue": "^4.0.194",
     "@comark/plugin-shiki": "^0.10.1",
     "@comark/vue": "^0.10.1",
     "@iconify-json/lucide": "^1.2.165",
@@ -21,7 +21,7 @@
     "@unovis/ts": "^1.8.1",
     "@unovis/vue": "^1.8.1",
     "@vueuse/core": "^15.1.0",
-    "ai": "^6.0.177",
+    "ai": "^7.1.4",
     "comark": "0.10.1",
     "culori": "^4.0.2",
     "date-fns": "^4.4.0",

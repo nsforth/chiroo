@@ -155,12 +155,15 @@ Backend returns `Content-Type: text/event-stream` via `axum::response::sse::Sse`
 Frontend pipeline:
 ```
 ReadableStream → TextDecoderStream → EventSourceParserStream
-  → JSON.parse → strictObject schema validation → processUIMessageStream
+  → JSON.parse → chunk schema validation → processUIMessageStream
 ```
 
-The `z.strictObject` validation lives in the `ai` SDK package (`processUIMessageStream`,
-used by `DefaultChatTransport`), not in `ui/src`. **All chunks must pass the
-strict-object schema — extra fields break validation.**
+The chunk-schema validation lives in the `ai` SDK package (`processUIMessageStream`,
+used by `DefaultChatTransport`), not in `ui/src`. Since `ai` v7 the schemas are
+`z.looseObject` (v6 used `z.strictObject`): **extra fields on known chunk types
+are tolerated; unknown chunk types are still rejected.** The backend emits exactly
+the schema fields, so stay strict on our side — but a future SDK field addition
+will no longer break the stream.
 
 `[DONE]` is optional. Stream ends when HTTP response body closes.
 
@@ -169,7 +172,7 @@ strict-object schema — extra fields break validation.**
 | Chunk | Key fields |
 |-------|-----------|
 | `start` | `messageId?`, `messageMetadata?` (carries `scenarioId`) |
-| `finish` | `finishReason?` (`"stop"`, `"length"`, `"content-filter"`, `"tool-calls"`, `"error"`, `"other"`) |
+| `finish` | `finishReason?` (`"stop"`, `"length"`, `"content-filter"`, `"tool-calls"`, `"error"`, `"interrupted"`, `"other"`) |
 | `start-step` | (none) |
 | `finish-step` | (none) |
 | `text-start` / `text-delta` / `text-end` | `id`, `delta` |
