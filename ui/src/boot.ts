@@ -133,7 +133,7 @@ function applyBootBranding(branding: Branding) {
       { property: 'og:title', content: branding.name },
       { property: 'og:description', content: description }
     ],
-    link: [{ rel: 'icon', href: branding.faviconUrl }]
+    link: [{ rel: 'icon' as const, href: branding.faviconUrl }]
   }
 
   if (brandHeadEntry) {

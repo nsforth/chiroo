@@ -17,10 +17,10 @@
     "@iconify/vue": "^5.0.6",
     "@nuxt/ui": "^4.13.2",
     "@shikijs/langs": "^4.6.1",
-    "@unhead/vue": "^2.1.15",
+    "@unhead/vue": "^3.5.5",
     "@unovis/ts": "^1.8.1",
     "@unovis/vue": "^1.8.1",
-    "@vueuse/core": "^14.3.0",
+    "@vueuse/core": "^15.1.0",
     "ai": "^6.0.177",
     "comark": "0.10.1",
     "culori": "^4.0.2",
@@ -36,9 +36,8 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@octokit/types": "^16.0.0",
     "@types/culori": "^4.0.1",
-    "@types/node": "^24.12.3",
+    "@types/node": "^24.19.5",
     "@vitejs/plugin-vue": "^6.1.1",
     "eslint": "^10.16.0",
     "eslint-plugin-vue": "^10.13.0",
