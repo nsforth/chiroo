@@ -1,11 +1,6 @@
-#![allow(deprecated)]
-
 use base64::Engine;
-use chacha20poly1305::aead::generic_array::GenericArray;
-use chacha20poly1305::aead::rand_core::{CryptoRng, RngCore};
-use chacha20poly1305::aead::{Aead, AeadCore, KeyInit, KeySizeUser, OsRng};
-use chacha20poly1305::ChaCha20Poly1305;
-use chacha20poly1305::Nonce;
+use chacha20poly1305::aead::{Aead, AeadCore, Generate, KeyInit, KeySizeUser};
+use chacha20poly1305::{ChaCha20Poly1305, Key, Nonce};
 use secrecy::{ExposeSecret, SecretBox};
 use sha2::{Digest, Sha256};
 use std::fmt::Write;
@@ -17,17 +12,9 @@ pub const KEY_LEN: usize = <ChaCha20Poly1305 as KeySizeUser>::KeySize::USIZE;
 const NONCE_LEN: usize = <ChaCha20Poly1305 as AeadCore>::NonceSize::USIZE;
 const TOKEN_BYTES: usize = 16;
 
-fn fill_crypto_bytes<R: RngCore + CryptoRng>(
-    rng: &mut R,
-    buf: &mut [u8],
-) -> Result<(), InfraError> {
-    rng.try_fill_bytes(buf)
-        .map_err(|e| InfraError::InternalServerError(e.to_string()))
-}
-
 pub fn random_token() -> Result<SecretBox<str>, InfraError> {
-    let mut buf = [0u8; TOKEN_BYTES];
-    fill_crypto_bytes(&mut OsRng, &mut buf)?;
+    let buf = <[u8; TOKEN_BYTES]>::try_generate()
+        .map_err(|e| InfraError::InternalServerError(e.to_string()))?;
     let token = base64::engine::general_purpose::STANDARD.encode(buf);
     Ok(SecretBox::from(token))
 }
@@ -43,8 +30,11 @@ pub fn sha256_hex(data: &[u8]) -> String {
 }
 
 pub fn encrypt(plaintext: &[u8], key: &SecretBox<[u8; KEY_LEN]>) -> Result<Vec<u8>, InfraError> {
-    let cipher = ChaCha20Poly1305::new(GenericArray::from_slice(key.expose_secret()));
-    let nonce = ChaCha20Poly1305::generate_nonce(&mut OsRng);
+    let key_arr = Key::try_from(key.expose_secret().as_slice())
+        .map_err(|e| InfraError::InternalServerError(e.to_string()))?;
+    let cipher = ChaCha20Poly1305::new(&key_arr);
+    let nonce =
+        Nonce::try_generate().map_err(|e| InfraError::InternalServerError(e.to_string()))?;
     let ciphertext = cipher
         .encrypt(&nonce, plaintext)
         .map_err(|e| InfraError::InternalServerError(e.to_string()))?;
@@ -61,7 +51,9 @@ pub fn decrypt(payload: &[u8], key: &SecretBox<[u8; KEY_LEN]>) -> Result<Vec<u8>
             payload.len()
         )));
     }
-    let cipher = ChaCha20Poly1305::new(GenericArray::from_slice(key.expose_secret()));
+    let key_arr = Key::try_from(key.expose_secret().as_slice())
+        .map_err(|e| InfraError::InternalServerError(e.to_string()))?;
+    let cipher = ChaCha20Poly1305::new(&key_arr);
     let mut nonce_arr = [0u8; NONCE_LEN];
     nonce_arr.copy_from_slice(&payload[..NONCE_LEN]);
     let nonce = Nonce::from(nonce_arr);
@@ -76,7 +68,7 @@ mod tests {
 
     #[test]
     fn encrypt_decrypt_roundtrip() {
-        let key = ChaCha20Poly1305::generate_key(&mut OsRng);
+        let key: Key = Key::try_generate().unwrap();
         let key_arr: [u8; KEY_LEN] = key.into();
         let secret_key = SecretBox::new(Box::new(key_arr));
 

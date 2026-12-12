@@ -42,7 +42,7 @@ fn encode_state_token(
     Ok(jsonwebtoken::encode(
         &header,
         &claims,
-        &EncodingKey::from_secret(secret.expose_secret().as_bytes()),
+        &EncodingKey::from_secret(secret.expose_secret().as_bytes())?,
     )?)
 }
 
@@ -52,18 +52,13 @@ fn decode_state_token(state: &str, secret: &SecretBox<str>) -> Result<StateToken
     validation.required_spec_claims.clear();
     let token_data = jsonwebtoken::decode::<StateTokenPayload>(
         state,
-        &DecodingKey::from_secret(secret.expose_secret().as_bytes()),
+        &DecodingKey::from_secret(secret.expose_secret().as_bytes())?,
         &validation,
     )?;
     Ok(token_data.claims)
 }
 
-#[cached::cached(
-    ttl = 3600,
-    result = true,
-    key = "String",
-    convert = r#"{ jwks_uri.clone() }"#
-)]
+#[cached::cached(ttl_secs = 3600, key = "String", convert = r#"{ jwks_uri.clone() }"#)]
 async fn fetch_jwk_set(jwks_uri: String) -> Result<JwkSet, AppError> {
     let client = reqwest::Client::new();
     let jwks: JwkSet = client
@@ -167,7 +162,7 @@ pub struct OidcClient {
     client_id: ClientId,
     client_secret: ClientSecret,
     redirect_uri: RedirectUrl,
-    http_client: reqwest::Client,
+    http_client: reqwest012::Client,
     issuer_url: String,
     jwks_uri: String,
     state_secret: SecretBox<str>,
@@ -177,8 +172,8 @@ pub struct OidcClient {
 
 impl OidcClient {
     pub async fn new(config: &OidcConfig) -> Result<Self, AppError> {
-        let http_client = reqwest::Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
+        let http_client = reqwest012::Client::builder()
+            .redirect(reqwest012::redirect::Policy::none())
             .build()
             .map_err(|e| AppError::OidcError(format!("Failed to create HTTP client: {e}")))?;
 

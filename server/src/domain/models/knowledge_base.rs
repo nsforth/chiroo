@@ -39,7 +39,7 @@ impl KnowledgeBase {
     pub fn render_description(&self) -> Result<String, AppError> {
         tera::Tera::one_off(
             &self.description,
-            &Context::from_value(self.metadata.clone()).unwrap_or_default(),
+            &Context::from_serialize(&self.metadata).unwrap_or_default(),
             false,
         )
         .map_err(|_| AppError::InternalServerError)

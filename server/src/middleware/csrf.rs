@@ -35,7 +35,7 @@ pub fn create_csrf_token(
     encode(
         &Header::new(Algorithm::HS256),
         &claims,
-        &EncodingKey::from_secret(secret.as_bytes()),
+        &EncodingKey::from_secret(secret.as_bytes())?,
     )
 }
 
@@ -45,7 +45,7 @@ fn verify_csrf_token(token: &str, secret: &str) -> Result<CsrfClaims, jsonwebtok
     validation.required_spec_claims.clear();
     decode::<CsrfClaims>(
         token,
-        &DecodingKey::from_secret(secret.as_bytes()),
+        &DecodingKey::from_secret(secret.as_bytes())?,
         &validation,
     )
     .map(|data| data.claims)

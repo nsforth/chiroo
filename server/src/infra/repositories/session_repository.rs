@@ -200,8 +200,8 @@ pub async fn delete_expired(pool: &deadpool_diesel::postgres::Pool) -> Result<us
 mod integration {
     use std::sync::Arc;
 
-    use chacha20poly1305::aead::{KeyInit, OsRng};
-    use chacha20poly1305::ChaCha20Poly1305;
+    use chacha20poly1305::aead::Generate;
+    use chacha20poly1305::Key;
     use deadpool_diesel::postgres::{Manager, Pool};
     use deadpool_diesel::Runtime;
     use diesel_migrations::{embed_migrations, EmbeddedMigrations, MigrationHarness};
@@ -243,7 +243,7 @@ mod integration {
     }
 
     fn make_repo() -> SessionRepository {
-        let key = ChaCha20Poly1305::generate_key(&mut OsRng);
+        let key: Key = Key::try_generate().unwrap();
         let key_arr: [u8; KEY_LEN] = key.into();
         SessionRepository::new(Arc::new(SecretBox::new(Box::new(key_arr))))
     }

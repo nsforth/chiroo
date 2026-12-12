@@ -50,8 +50,11 @@ pub struct PromptRenderer {
 impl PromptRenderer {
     pub fn new(templates_dir: &str) -> Result<Self, tera::Error> {
         let pattern = format!("{templates_dir}/**/*.md");
-        let tera = Arc::new(Tera::new(&pattern)?);
-        Ok(Self { tera })
+        let mut tera = Tera::new();
+        tera.load_from_glob(&pattern)?;
+        Ok(Self {
+            tera: Arc::new(tera),
+        })
     }
 
     pub fn render(&self, template: &str, context: &TemplateContext) -> Result<String, tera::Error> {
