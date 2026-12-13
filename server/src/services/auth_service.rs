@@ -1,3 +1,4 @@
+use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::OnceCell;
 use tracing::{debug, info, instrument, warn, Instrument, Span};
@@ -43,7 +44,7 @@ impl std::fmt::Display for AuthResult {
 #[derive(Clone)]
 pub struct AuthService {
     oidc_config: OidcConfig,
-    oidc_client: OnceCell<OidcClient>,
+    oidc_client: Arc<OnceCell<OidcClient>>,
     pool: Pool,
     session_repo: SessionRepository,
 }
@@ -52,7 +53,7 @@ impl AuthService {
     pub fn new(session_repo: SessionRepository, oidc_config: OidcConfig, pool: Pool) -> Self {
         Self {
             oidc_config,
-            oidc_client: OnceCell::new(),
+            oidc_client: Arc::new(OnceCell::new()),
             pool,
             session_repo,
         }

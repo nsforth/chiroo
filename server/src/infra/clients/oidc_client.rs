@@ -12,7 +12,7 @@ use openidconnect::{
 };
 use secrecy::{ExposeSecret, SecretBox};
 use serde::{Deserialize, Serialize};
-use tracing::{debug, instrument};
+use tracing::{debug, info, instrument};
 use url::Url;
 
 use crate::config::OidcConfig;
@@ -56,28 +56,6 @@ fn decode_state_token(state: &str, secret: &SecretBox<str>) -> Result<StateToken
         &validation,
     )?;
     Ok(token_data.claims)
-}
-
-#[cached::cached(ttl_secs = 3600, key = "String", convert = r#"{ jwks_uri.clone() }"#)]
-async fn fetch_jwk_set(jwks_uri: String) -> Result<JwkSet, AppError> {
-    let client = reqwest::Client::new();
-    let jwks: JwkSet = client
-        .get(&jwks_uri)
-        .send()
-        .await
-        .map_err(|e| {
-            let msg = format!("Failed to fetch JWK: {e}");
-            debug!(error = msg, status = "failed");
-            AppError::OidcError(msg)
-        })?
-        .json()
-        .await
-        .map_err(|e| {
-            let msg = format!("Failed to parse JWK set: {e}");
-            debug!(error = msg, status = "failed");
-            AppError::OidcError(msg)
-        })?;
-    Ok(jwks)
 }
 
 pub struct AuthUrlResult {
@@ -163,6 +141,7 @@ pub struct OidcClient {
     client_secret: ClientSecret,
     redirect_uri: RedirectUrl,
     http_client: reqwest012::Client,
+    jwks_client: reqwest::Client,
     issuer_url: String,
     jwks_uri: String,
     state_secret: SecretBox<str>,
@@ -175,7 +154,17 @@ impl OidcClient {
         let http_client = reqwest012::Client::builder()
             .redirect(reqwest012::redirect::Policy::none())
             .build()
-            .map_err(|e| AppError::OidcError(format!("Failed to create HTTP client: {e}")))?;
+            .map_err(|e| {
+                let msg = format!("Failed to create HTTP client: {e}");
+                debug!(error = msg, status = "failed");
+                AppError::OidcError(msg)
+            })?;
+
+        let jwks_client = reqwest::Client::builder().build().map_err(|e| {
+            let msg = format!("Failed to create JWKS HTTP client: {e}");
+            debug!(error = msg, status = "failed");
+            AppError::OidcError(msg)
+        })?;
 
         let metadata = CoreProviderMetadata::discover_async(
             IssuerUrl::new(config.issuer_url().to_string())?,
@@ -190,12 +179,19 @@ impl OidcClient {
 
         let jwks_uri = metadata.jwks_uri().to_string();
 
+        info!(
+            issuer = %config.issuer_url(),
+            jwks_uri = %jwks_uri,
+            status = "oidc_client_created"
+        );
+
         Ok(Self {
             metadata,
             client_id: ClientId::new(config.client_id().expose_secret().to_string()),
             client_secret: ClientSecret::new(config.client_secret().expose_secret().to_string()),
             redirect_uri: RedirectUrl::new(config.redirect_uri())?,
             http_client,
+            jwks_client,
             issuer_url: config.issuer_url().to_string(),
             jwks_uri,
             state_secret: config.state_secret().clone(),
@@ -237,7 +233,8 @@ impl OidcClient {
     ) -> Result<TokenExchangeResult, AppError> {
         let state_payload = decode_state_token(state, &self.state_secret)?;
 
-        let jwks = fetch_jwk_set(self.jwks_uri.clone())
+        let jwks = self
+            .fetch_jwk_set()
             .await
             .map_err(|_| AppError::OidcError("Failed to fetch JWKS".into()))?;
 
@@ -310,7 +307,8 @@ impl OidcClient {
         &self,
         refresh_token: &SecretBox<str>,
     ) -> Result<TokenExchangeResult, AppError> {
-        let jwks = fetch_jwk_set(self.jwks_uri.clone())
+        let jwks = self
+            .fetch_jwk_set()
             .await
             .map_err(|_| AppError::OidcError("Failed to fetch JWKS".into()))?;
 
@@ -371,11 +369,49 @@ impl OidcClient {
         &self,
         token: &SecretBox<str>,
     ) -> TokenStatus<AccessTokenClaims> {
-        let jwks = match fetch_jwk_set(self.jwks_uri.clone()).await {
+        let jwks = match self.fetch_jwk_set().await {
             Ok(keys) => keys,
             Err(e) => return TokenStatus::Invalid(e.to_string()),
         };
         verify_token(token, &jwks, &self.issuer_url)
+    }
+
+    /// Fetch the provider's JWKS. The cache key is `jwks_uri` only (custom
+    /// `convert`); `self` is excluded from the key by `in_impl`. The generated
+    /// cache static is module-scoped (process-global) — the same semantics as a
+    /// free function, which is correct here because JWKS is per-URI. The body
+    /// runs only on a cache miss, so the debug lines trace cache refetches.
+    #[cached::cached(
+        ttl_secs = 3600,
+        key = "String",
+        convert = r#"{ self.jwks_uri.clone() }"#,
+        in_impl = true
+    )]
+    async fn fetch_jwk_set(&self) -> Result<JwkSet, AppError> {
+        info!(jwks_uri = %self.jwks_uri, status = "jwks_fetch_started");
+        let jwks: JwkSet = self
+            .jwks_client
+            .get(&self.jwks_uri)
+            .send()
+            .await
+            .map_err(|e| {
+                let msg = format!("Failed to fetch JWK: {e}");
+                debug!(error = msg, status = "failed");
+                AppError::OidcError(msg)
+            })?
+            .json()
+            .await
+            .map_err(|e| {
+                let msg = format!("Failed to parse JWK set: {e}");
+                debug!(error = msg, status = "failed");
+                AppError::OidcError(msg)
+            })?;
+        info!(
+            jwks_uri = %self.jwks_uri,
+            keys = jwks.keys.len(),
+            status = "jwks_fetched"
+        );
+        Ok(jwks)
     }
 }
 

@@ -297,7 +297,8 @@ Canonical non-success/positive tokens (code inventory):
 `"openai_api_internal_error"`, `"update_scenario_failed"`, `"cleanup_failed"`,
 `"prompt_rendered"`, `"round_start"`, `"llm_call_start"`, `"llm_call_start_json"`,
 `"llm_call_finish"`, `"llm_call_finish_json"`, `"round_finished"`, `"round_finished_json"`,
-`"usage_grace_timeout"`, `"usage_drain_failed"`, `"collection_created"`, `"collection_deleted"`.
+`"usage_grace_timeout"`, `"usage_drain_failed"`, `"collection_created"`, `"collection_deleted"`,
+`"oidc_client_created"`, `"jwks_fetch_started"`, `"jwks_fetched"`.
 
 ### Spans
 
@@ -378,6 +379,13 @@ pub async fn delete_chat(&self, chat_id: &ChatId, user_id: &UserId) -> Result<()
     every 30 s; the failure path stays `warn`).
  7. `SuggestionService::list_all` success — `debug` (the public list is loaded on home page
     mount; the failure path stays `warn`).
+ 8. OIDC client lifecycle in `oidc_client`: `OidcClient::new` logs
+    `status = "oidc_client_created"`, and the cached `fetch_jwk_set` method logs
+    `jwks_fetch_started` / `jwks_fetched` — `info`: rare, important events (the
+    client is created once per process, lazily on the first request via
+    `Arc<OnceCell>`; JWKS is refetched at most once per cache TTL), meant to be
+    visible at the default log level. This departs from the client "no entry/exit
+    logging" convention; client error detail stays at `debug` (exception 1).
 
 ### Repository & client conventions (the `debug` tier)
 
