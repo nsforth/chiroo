@@ -10,6 +10,7 @@ pub struct SessionId(pub Uuid);
 #[derive(Clone, Debug)]
 pub struct ProviderSessionId(pub String);
 
+#[derive(Clone)]
 pub struct Session {
     pub id: SessionId,
     pub user_id: UserId,

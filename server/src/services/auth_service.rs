@@ -4,7 +4,7 @@ use tokio::sync::OnceCell;
 use tracing::{debug, info, instrument, warn, Instrument, Span};
 
 use deadpool_diesel::postgres::Pool;
-use secrecy::SecretBox;
+use secrecy::{ExposeSecret, SecretBox};
 
 use crate::config::OidcConfig;
 use crate::domain::models::auth_user::AuthUser;
@@ -12,6 +12,7 @@ use crate::domain::models::session::Session;
 use crate::domain::models::user::User;
 use crate::errors::AppError;
 use crate::infra::clients::oidc_client::{AccessTokenClaims, OidcClient, TokenStatus};
+use crate::infra::errors::InfraError;
 use crate::infra::repositories::session_repository::{self, SessionRepository};
 use crate::infra::repositories::user_repository;
 use crate::operation_result::OperationResult;
@@ -91,13 +92,40 @@ impl AuthService {
         Ok(url)
     }
 
-    #[instrument(skip(self))]
-    pub async fn verify_or_refresh(&self, cookie_token: &SecretBox<str>) -> AuthResult {
-        let result = match self
-            .session_repo
+    #[cached::cached(
+        ttl_secs = 10,
+        max_size = 10_000,
+        key = "String",
+        convert = r#"{ crypto::sha256_hex(cookie_token.expose_secret().as_bytes()) }"#,
+        in_impl = true
+    )]
+    async fn lookup_session(
+        &self,
+        cookie_token: &SecretBox<str>,
+    ) -> Result<Option<Session>, InfraError> {
+        debug!(status = "cache_miss");
+        self.session_repo
             .find_by_cookie_token(&self.pool, cookie_token)
             .await
-        {
+    }
+
+    #[cached::cached(
+        ttl_secs = 10,
+        max_size = 10_000,
+        key = "String",
+        convert = r#"{ sub.to_string() }"#,
+        in_impl = true
+    )]
+    async fn lookup_user_by_sso_id(&self, sub: &str) -> Result<Option<User>, InfraError> {
+        debug!(sso_id = %sub, status = "cache_miss");
+        Ok(user_repository::find_by_sso_id(&self.pool, sub)
+            .await?
+            .map(Into::into))
+    }
+
+    #[instrument(skip(self))]
+    pub async fn verify_or_refresh(&self, cookie_token: &SecretBox<str>) -> AuthResult {
+        let result = match self.lookup_session(cookie_token).await {
             Ok(Some(session)) => match self.verify_access_token(&session.access_token).await {
                 TokenStatus::Valid(_) => AuthResult::Valid(AuthUser {
                     user_id: session.user_id,
@@ -148,12 +176,13 @@ impl AuthService {
                 return Err(AppError::Unauthorized);
             },
         };
-        let Some(user): Option<User> = user_repository::find_by_sso_id(&self.pool, &claims.sub)
-            .await?
-            .map(Into::into)
-        else {
-            warn!(sso_id = %claims.sub, status = "user_not_found");
-            return Err(AppError::Unauthorized);
+        let user = match self.lookup_user_by_sso_id(&claims.sub).await {
+            Ok(Some(user)) => user,
+            Ok(None) => {
+                warn!(sso_id = %claims.sub, status = "user_not_found");
+                return Err(AppError::Unauthorized);
+            },
+            Err(e) => return Err(e.into()),
         };
         let result = Ok(AuthUser {
             user_id: user.id,

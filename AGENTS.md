@@ -298,7 +298,8 @@ Canonical non-success/positive tokens (code inventory):
 `"prompt_rendered"`, `"round_start"`, `"llm_call_start"`, `"llm_call_start_json"`,
 `"llm_call_finish"`, `"llm_call_finish_json"`, `"round_finished"`, `"round_finished_json"`,
 `"usage_grace_timeout"`, `"usage_drain_failed"`, `"collection_created"`, `"collection_deleted"`,
-`"oidc_client_created"`, `"jwks_fetch_started"`, `"jwks_fetched"`.
+`"oidc_client_created"`, `"jwks_fetch_started"`, `"jwks_fetched"`,
+`"cache_miss"`.
 
 ### Spans
 
@@ -386,6 +387,14 @@ pub async fn delete_chat(&self, chat_id: &ChatId, user_id: &UserId) -> Result<()
     `Arc<OnceCell>`; JWKS is refetched at most once per cache TTL), meant to be
     visible at the default log level. This departs from the client "no entry/exit
     logging" convention; client error detail stays at `debug` (exception 1).
+ 9. Auth lookup cache misses in `auth_service`: the `#[cached]` bodies of
+    `lookup_session` / `lookup_user_by_sso_id` log `status = "cache_miss"` at
+    `debug` — a `#[cached]` body runs only on a cache miss, so this is the only
+    visibility into how often the auth middleware actually hits the DB (cache
+    hits are invisible by design; at most one line per session/user per TTL).
+    This departs from "private helpers are NOT instrumented / no manual entry
+    logging"; no secret material is logged (the cookie token, not even its
+    hash, is never logged).
 
 ### Repository & client conventions (the `debug` tier)
 
