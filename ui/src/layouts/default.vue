@@ -113,6 +113,7 @@ defineShortcuts({
   <UDashboardGroup
     v-else
     unit="rem"
+    storage="local"
   >
     <UDashboardSidebar
       id="default"

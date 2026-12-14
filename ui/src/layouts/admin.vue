@@ -27,7 +27,10 @@ const navItems = computed(() => [
 </script>
 
 <template>
-  <UDashboardGroup unit="rem">
+  <UDashboardGroup
+    unit="rem"
+    storage="local"
+  >
     <UDashboardSidebar
       id="admin"
       v-model:open="sidebarOpen"
