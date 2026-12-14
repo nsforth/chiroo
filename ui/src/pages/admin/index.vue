@@ -65,11 +65,12 @@ const statusLegend = computed(() => [
 <template>
   <AdminPage
     :title="t('admin.title')"
+    :subtitle="t('admin.nav.stats')"
     :forbidden="forbidden"
     panel-id="adminStatsPanel"
     :panel-ui="{ body: 'p-0 sm:p-0' }"
   >
-    <UContainer class="flex min-h-0 flex-1 flex-col p-0 sm:p-0">
+    <div class="flex min-h-0 w-full flex-1 flex-col">
       <div class="flex shrink-0 flex-wrap items-end gap-3 px-4 pt-(--ui-header-height) sm:px-6">
         <div class="flex flex-col gap-1">
           <label
@@ -142,9 +143,9 @@ const statusLegend = computed(() => [
           <div
             v-else-if="stats"
             :class="loading ? 'opacity-60 pointer-events-none' : ''"
-            class="flex flex-col gap-4"
+            class="flex flex-col gap-4 xl:grid xl:grid-cols-[minmax(0,8fr)_minmax(0,5fr)]"
           >
-            <div class="grid gap-3 lg:grid-cols-2">
+            <div class="grid min-w-0 gap-3 lg:grid-cols-2 xl:row-1">
               <StatCard>
                 <span class="text-xs text-muted uppercase">{{ t('admin.stats.cardUsers') }}</span>
                 <span class="text-2xl font-semibold">{{ fmtNum(stats.users.total) }}</span>
@@ -288,7 +289,7 @@ const statusLegend = computed(() => [
               </StatCard>
             </div>
 
-            <div class="grid gap-4 lg:grid-cols-2">
+            <div class="grid min-w-0 gap-4 lg:grid-cols-2 xl:row-2">
               <StatCard>
                 <template #header>
                   <span class="text-sm font-medium">{{ t('admin.stats.chartActivity') }}</span>
@@ -434,43 +435,47 @@ const statusLegend = computed(() => [
               </StatCard>
             </div>
 
-            <div class="flex flex-col gap-2">
-              <span class="text-sm font-medium">{{ t('admin.stats.perUserTitle') }}</span>
-              <UTable
-                :data="stats.perUser"
-                :columns="perUserColumns"
-                :get-row-id="getRowId"
-                :empty="t('admin.stats.empty')"
-              >
-                <template #username-cell="{ row }">
-                  <div class="flex min-w-0 flex-col leading-tight">
-                    <span class="truncate font-medium">{{ row.original.name || row.original.username }}</span>
-                    <span class="text-xs text-muted">@{{ row.original.username }}</span>
-                  </div>
-                </template>
-                <template #chats-cell="{ row }">
-                  {{ fmtNum(row.original.chats) }}
-                </template>
-                <template #scenarios-cell="{ row }">
-                  {{ fmtNum(row.original.scenarios) }}
-                </template>
-                <template #promptTokens-cell="{ row }">
-                  {{ fmtNum(row.original.promptTokens) }}
-                </template>
-                <template #completionTokens-cell="{ row }">
-                  {{ fmtNum(row.original.completionTokens) }}
-                </template>
-                <template #cachedPromptTokens-cell="{ row }">
-                  {{ fmtNum(row.original.cachedPromptTokens) }}
-                </template>
-                <template #totalTokens-cell="{ row }">
-                  {{ fmtNum(row.original.totalTokens) }}
-                </template>
-              </UTable>
+            <div class="xl:relative xl:col-2 xl:row-span-2 xl:min-h-[420px]">
+              <div class="flex min-w-0 flex-col gap-2 xl:absolute xl:inset-0">
+                <span class="text-sm font-medium">{{ t('admin.stats.perUserTitle') }}</span>
+                <UTable
+                  sticky="header"
+                  :ui="{ root: 'xl:min-h-0 xl:flex-1', base: 'min-w-0 w-fit' }"
+                  :data="stats.perUser"
+                  :columns="perUserColumns"
+                  :get-row-id="getRowId"
+                  :empty="t('admin.stats.empty')"
+                >
+                  <template #username-cell="{ row }">
+                    <div class="flex min-w-0 flex-col leading-tight">
+                      <span class="truncate font-medium">{{ row.original.name || row.original.username }}</span>
+                      <span class="text-xs text-muted">@{{ row.original.username }}</span>
+                    </div>
+                  </template>
+                  <template #chats-cell="{ row }">
+                    {{ fmtNum(row.original.chats) }}
+                  </template>
+                  <template #scenarios-cell="{ row }">
+                    {{ fmtNum(row.original.scenarios) }}
+                  </template>
+                  <template #promptTokens-cell="{ row }">
+                    {{ fmtNum(row.original.promptTokens) }}
+                  </template>
+                  <template #completionTokens-cell="{ row }">
+                    {{ fmtNum(row.original.completionTokens) }}
+                  </template>
+                  <template #cachedPromptTokens-cell="{ row }">
+                    {{ fmtNum(row.original.cachedPromptTokens) }}
+                  </template>
+                  <template #totalTokens-cell="{ row }">
+                    {{ fmtNum(row.original.totalTokens) }}
+                  </template>
+                </UTable>
+              </div>
             </div>
           </div>
         </div>
       </div>
-    </UContainer>
+    </div>
   </AdminPage>
 </template>

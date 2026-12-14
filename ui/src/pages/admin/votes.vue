@@ -73,15 +73,17 @@ const columns = computed<TableColumn<VoteAdmin>[]>(() => [
 <template>
   <AdminPage
     :title="t('admin.title')"
+    :subtitle="t('admin.nav.votes')"
     :forbidden="forbidden"
     panel-id="adminPanel"
     :panel-ui="{ body: 'p-0 sm:p-0' }"
   >
-    <UContainer class="flex min-h-0 flex-1 flex-col p-0 sm:p-0">
+    <div class="flex min-h-0 w-full flex-1 flex-col">
       <div class="min-h-0 flex-1 overflow-y-auto">
         <div class="flex flex-col gap-4 px-4 pt-(--ui-header-height) pb-4 sm:px-6 sm:pb-6">
           <UTable
             v-if="!loading"
+            :ui="{ base: 'min-w-0 w-fit' }"
             :data="items"
             :columns="columns"
             :get-row-id="getRowId"
@@ -147,6 +149,6 @@ const columns = computed<TableColumn<VoteAdmin>[]>(() => [
           </div>
         </div>
       </div>
-    </UContainer>
+    </div>
   </AdminPage>
 </template>

@@ -159,15 +159,17 @@ async function deleteBanner(banner: Banner) {
 <template>
   <AdminPage
     :title="t('admin.title')"
+    :subtitle="t('admin.nav.banners')"
     :forbidden="forbidden"
     panel-id="bannersPanel"
     :panel-ui="{ body: 'p-0 sm:p-0' }"
   >
-    <UContainer class="flex min-h-0 flex-1 flex-col p-0 sm:p-0">
+    <div class="flex min-h-0 w-full flex-1 flex-col">
       <div class="min-h-0 flex-1 overflow-y-auto">
         <div class="flex flex-col gap-4 px-4 pt-(--ui-header-height) pb-4 sm:px-6 sm:pb-6">
           <UTable
             v-if="!loading"
+            :ui="{ base: 'min-w-0 w-fit' }"
             :data="banners"
             :columns="columns"
             :get-row-id="getRowId"
@@ -257,6 +259,6 @@ async function deleteBanner(banner: Banner) {
           </div>
         </div>
       </div>
-    </UContainer>
+    </div>
   </AdminPage>
 </template>

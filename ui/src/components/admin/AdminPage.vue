@@ -3,6 +3,7 @@ import { useI18n } from 'vue-i18n'
 
 defineProps<{
   title: string
+  subtitle?: string
   forbidden?: boolean
   panelId?: string
   panelUi?: Record<string, string>
@@ -23,7 +24,16 @@ const { t } = useI18n()
         :ui="{ left: 'pointer-events-auto', right: 'pointer-events-auto' }"
       >
         <template #left>
-          <span class="text-lg font-semibold">{{ title }}</span>
+          <span class="flex min-w-0 items-baseline gap-2 text-lg font-semibold">
+            <span class="shrink-0">{{ title }}</span>
+            <span
+              v-if="subtitle"
+              class="flex min-w-0 items-baseline gap-2 font-normal text-muted"
+            >
+              <span class="shrink-0">/</span>
+              <span class="truncate">{{ subtitle }}</span>
+            </span>
+          </span>
         </template>
         <template #right>
           <slot name="right">
