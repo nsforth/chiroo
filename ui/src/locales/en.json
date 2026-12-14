@@ -20,7 +20,8 @@
     "copyLink": "Copy link",
     "copied": "Copied!",
     "backToHome": "Back to home",
-    "retry": "Retry"
+    "retry": "Retry",
+    "ok": "OK"
   },
   "greeting": {
     "morning": "Good morning",
@@ -110,7 +111,20 @@
     "appearance": "Appearance",
     "light": "Light",
     "dark": "Dark",
+    "settings": "Settings",
     "adminPanel": "Admin panel"
+  },
+  "settings": {
+    "title": "Settings",
+    "language": "Language",
+    "theme": "Theme",
+    "chatDetails": "Chat details",
+    "streamingStyle": "Streaming style",
+    "streaming": {
+      "fade": "Fade",
+      "typewriter": "Typewriter",
+      "none": "None"
+    }
   },
   "admin": {
     "title": "Admin panel",

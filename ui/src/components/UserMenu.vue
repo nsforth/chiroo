@@ -6,6 +6,7 @@ import { useI18n } from 'vue-i18n'
 import type { DropdownMenuItem } from '@nuxt/ui'
 import { useUserSession } from '../composables/useUserSession'
 import { getLocales } from '../plugins/i18n'
+import UserSettingsModal from './UserSettingsModal.vue'
 
 defineProps<{
   collapsed?: boolean
@@ -17,6 +18,9 @@ const { user } = useUserSession()
 const { t, locale } = useI18n()
 
 const isAdmin = computed(() => user.value?.admin ?? false)
+
+const overlay = useOverlay()
+const settingsModal = overlay.create(UserSettingsModal)
 
 const items = computed<DropdownMenuItem[][]>(() => ([[{
   type: 'label',
@@ -64,6 +68,12 @@ const items = computed<DropdownMenuItem[][]>(() => ([[{
       e.preventDefault()
     }
   }]
+}, {
+  label: t('userMenu.settings'),
+  icon: 'i-lucide-settings',
+  onSelect() {
+    settingsModal.open()
+  }
 }], [
   ...(isAdmin.value ? [{
     label: t('userMenu.adminPanel'),

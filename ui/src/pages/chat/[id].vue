@@ -9,7 +9,7 @@ import { useChats } from '../../composables/useChats'
 import { useChatDraft } from '../../composables/useChatDraft'
 import { useCsrf } from '../../composables/useCsrf'
 import { useNotifications } from '../../composables/useNotifications'
-import { useUserSession } from '../../composables/useUserSession'
+import { useUserSettings } from '../../composables/useUserSettings'
 import { useRoute, onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
 import ChatMessageContent from '../../components/chat/message/MessageContent.vue'
 import ChatMessageActions from '../../components/chat/message/MessageActions.vue'
@@ -30,8 +30,8 @@ const toast = useToast()
 const { t } = useI18n()
 const { fetchChats, chats } = useChats()
 const { csrf, headerName } = useCsrf()
-const { user } = useUserSession()
 const { notifyChatFinished } = useNotifications()
+const { chatDetails } = useUserSettings()
 
 const rawData: unknown = await apiFetch(`/api/chats/${route.params.id}`).catch(() => null)
 const parsedChat = chatDetailSchema.safeParse(rawData)
@@ -40,7 +40,6 @@ const data = parsedChat.success ? parsedChat.data : null
 const model = ref<string>(data?.model ?? 'simple')
 
 const isOwner = computed(() => data?.isOwner ?? false)
-const isAdmin = computed(() => user.value?.admin ?? false)
 const visibility = ref<'public' | 'private'>(data?.visibility ?? 'private')
 const title = ref<string | null>(data?.title ?? null)
 
@@ -274,7 +273,7 @@ onMounted(() => {
             <ChatMessageContent
               :message="message"
               :streaming="chat.status === 'streaming' && message.id === chat.messages[chat.messages.length - 1]?.id"
-              :show-details="isAdmin"
+              :show-details="chatDetails"
               :editing="isOwner && editingMessageId === message.id"
               @save="saveEdit"
               @cancel-edit="cancelEdit"
@@ -288,7 +287,7 @@ onMounted(() => {
               :editing="editingMessageId === message.id"
               :readonly="!isOwner"
               :vote="getVote(message)"
-              :show-details="isAdmin"
+              :show-details="chatDetails"
               @edit="startEdit"
               @regenerate="regenerateMessage"
               @vote="vote"

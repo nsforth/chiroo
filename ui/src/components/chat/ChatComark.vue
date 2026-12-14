@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { onErrorCaptured, ref, shallowRef } from 'vue'
+import { computed, onErrorCaptured, ref, shallowRef } from 'vue'
 import { watchThrottled } from '@vueuse/core'
 import { MarkdownDocument } from '@comark/vue'
 import { createSerializedMarkdownParser } from '@comark/vue/parse'
 import shiki from '@comark/plugin-shiki'
-import { fade } from 'comark/effects'
+import { fade, typewriter } from 'comark/effects'
+import { useUserSettings } from '../../composables/useUserSettings'
 import html from '@shikijs/langs/html'
 import css from '@shikijs/langs/css'
 import python from '@shikijs/langs/python'
@@ -39,9 +40,22 @@ const languages = [html, css, python, sql, go, rust, java, c, cpp, ruby, php, sw
 const parseLight = createSerializedMarkdownParser({ plugins: [] })
 const parseHighlight = createSerializedMarkdownParser({ plugins: [shiki({ languages })] })
 
-// Stable reference: new words fade in while the message streams; the first
-// render (history) shows text immediately, effects are a no-op when not streaming.
-const effects = [fade()]
+const { streamingStyle } = useUserSettings()
+
+// The computed re-evaluates only when the setting changes, so the effect
+// reference stays stable while the message streams: new words appear with the
+// chosen effect, and the first render (history) shows text immediately —
+// effects are a no-op when not streaming.
+const effects = computed(() => {
+  switch (streamingStyle.value) {
+    case 'typewriter':
+      return [typewriter()]
+    case 'none':
+      return []
+    default:
+      return [fade()]
+  }
+})
 
 const parsed = shallowRef<Awaited<ReturnType<typeof parseLight>> | undefined>(undefined)
 const failed = ref(false)
