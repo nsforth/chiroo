@@ -2,7 +2,9 @@ use tracing::{info, instrument, warn};
 
 use deadpool_diesel::postgres::Pool;
 
-use crate::domain::models::user::{SortDirection, User, UserId, UserSortField};
+use crate::domain::models::user::{
+    CreateUser, SortDirection, UpdateUser, User, UserId, UserSortField,
+};
 use crate::errors::AppError;
 use crate::infra::repositories::user_repository;
 use crate::operation_result::OperationResult;
@@ -108,21 +110,30 @@ impl UserService {
         result
     }
 
-    /// Delete a user; with `purge_chats` also delete the user's chats first, in one
-    /// transaction. Without it, chats are kept and only `sessions` cascade away
-    /// with the user.
     #[instrument(skip(self))]
     pub async fn delete_user(&self, user_id: UserId, purge_chats: bool) -> Result<(), AppError> {
-        let deleted = if purge_chats {
-            user_repository::delete_user_with_chats(&self.pool, user_id.0).await
-        } else {
-            user_repository::delete_user(&self.pool, user_id.0).await
-        };
-        let result: Result<(), AppError> = match deleted {
-            Ok(true) => Ok(()),
-            Ok(false) => Err(AppError::NotFound("User not found".into())),
-            Err(e) => Err(AppError::from(e)),
-        };
+        let result: Result<(), AppError> = async {
+            let target = user_repository::find_by_id(&self.pool, user_id.0)
+                .await?
+                .map(User::from)
+                .ok_or_else(|| AppError::NotFound("User not found".into()))?;
+            if target.admin {
+                return Err(AppError::BadRequest(
+                    "admin users cannot be deleted; demote the user first".to_string(),
+                ));
+            }
+            let deleted = if purge_chats {
+                user_repository::delete_user_with_chats(&self.pool, user_id.0).await
+            } else {
+                user_repository::delete_user(&self.pool, user_id.0).await
+            };
+            match deleted {
+                Ok(true) => Ok(()),
+                Ok(false) => Err(AppError::NotFound("User not found".into())),
+                Err(e) => Err(AppError::from(e)),
+            }
+        }
+        .await;
         match &result {
             Ok(()) => info!(purge_chats = purge_chats, status = result.status()),
             Err(e) => warn!(
@@ -146,6 +157,82 @@ impl UserService {
         }
         result
     }
+
+    #[instrument(skip(self))]
+    pub async fn set_locked(&self, user_id: UserId, locked: bool) -> Result<User, AppError> {
+        let result: Result<User, AppError> = async {
+            let target = user_repository::find_by_id(&self.pool, user_id.0)
+                .await?
+                .map(User::from)
+                .ok_or_else(|| AppError::NotFound("User not found".into()))?;
+            if target.admin {
+                return Err(AppError::BadRequest(
+                    "admin users cannot be locked; demote the user first".to_string(),
+                ));
+            }
+            user_repository::set_locked(&self.pool, user_id.0, locked)
+                .await?
+                .map(Into::into)
+                .ok_or_else(|| AppError::NotFound("User not found".into()))
+        }
+        .await;
+        match &result {
+            Ok(_) => info!(locked = locked, status = result.status()),
+            Err(e) => warn!(
+                locked = locked,
+                error = e.to_string(),
+                status = result.status()
+            ),
+        }
+        result
+    }
+
+    #[instrument(skip(self, user))]
+    pub async fn create_user_for_admin(&self, user: CreateUser) -> Result<User, AppError> {
+        let result: Result<User, AppError> = async {
+            let db = user_repository::insert(
+                &self.pool,
+                &user.sso_id,
+                "oidc",
+                user.name.as_deref(),
+                &user.username,
+                user.email.as_deref(),
+                user.avatar_url.as_deref(),
+            )
+            .await?;
+            Ok(User::from(db))
+        }
+        .await;
+        match &result {
+            Ok(user) => info!(user_id = %user.id.0, status = result.status()),
+            Err(e) => warn!(error = e.to_string(), status = result.status()),
+        }
+        result
+    }
+
+    #[instrument(skip(self, update))]
+    pub async fn update_user(&self, user_id: UserId, update: UpdateUser) -> Result<User, AppError> {
+        let result: Result<User, AppError> = async {
+            let target = user_repository::find_by_id(&self.pool, user_id.0)
+                .await?
+                .map(User::from)
+                .ok_or_else(|| AppError::NotFound("User not found".into()))?;
+            if target.admin {
+                return Err(AppError::BadRequest(
+                    "admin users cannot be edited; demote the user first".to_string(),
+                ));
+            }
+            let db = user_repository::update_profile(&self.pool, user_id.0, update).await?;
+            db.map(User::from)
+                .ok_or_else(|| AppError::NotFound("User not found".into()))
+        }
+        .await;
+        match &result {
+            Ok(_) => info!(status = result.status()),
+            Err(e) => warn!(error = e.to_string(), status = result.status()),
+        }
+        result
+    }
 }
 
 #[cfg(test)]
@@ -157,6 +244,7 @@ mod integration {
     use uuid::Uuid;
 
     use crate::domain::models::chat::ChatId;
+    use crate::infra::errors::InfraError;
     use crate::infra::repositories::{chat_repository, user_repository};
 
     use super::*;
@@ -246,6 +334,11 @@ mod integration {
             "an upsert (e.g. login) must not revoke admin access"
         );
 
+        // Demote before cleanup: admin users are protected from deletion.
+        service
+            .set_admin(user.id, false)
+            .await
+            .expect("demote for cleanup");
         service
             .delete_user(user.id, false)
             .await
@@ -475,6 +568,286 @@ mod integration {
                 Err(AppError::NotFound(_))
             ),
             "deleting an unknown user with purge should be NotFound"
+        );
+    }
+
+    #[tokio::test]
+    #[ignore = "requires Postgres"]
+    async fn set_locked_roundtrip_and_not_found() {
+        let pool = get_or_create_test_pool().await;
+        let service = make_service(&pool);
+        let sso_id = format!("lock-{}", Uuid::new_v4());
+        let user = service
+            .create_user(
+                &sso_id,
+                "oidc",
+                &format!("lock-user-{}", sso_id),
+                None,
+                None,
+            )
+            .await
+            .expect("create_user");
+        assert!(!user.locked, "a newly created user is not locked");
+
+        let locked = service.set_locked(user.id, true).await.expect("set_locked");
+        assert!(locked.locked, "set_locked(true) must persist");
+
+        let unlocked = service
+            .set_locked(user.id, false)
+            .await
+            .expect("set_locked");
+        assert!(!unlocked.locked, "set_locked(false) must persist");
+
+        assert!(
+            matches!(
+                service.set_locked(UserId(Uuid::new_v4()), true).await,
+                Err(AppError::NotFound(_))
+            ),
+            "locking an unknown user should be NotFound"
+        );
+
+        service
+            .delete_user(user.id, false)
+            .await
+            .expect("delete_user");
+    }
+
+    #[tokio::test]
+    #[ignore = "requires Postgres"]
+    async fn update_user_changes_profile_and_rejects_collisions() {
+        let pool = get_or_create_test_pool().await;
+        let service = make_service(&pool);
+        let token = format!("upd-{}", Uuid::new_v4());
+        let user = service
+            .create_user(
+                &format!("{}-sso", token),
+                "oidc",
+                &format!("{}-name", token),
+                Some(&format!("{} old", token)),
+                Some(&format!("{}@example.com", token)),
+            )
+            .await
+            .expect("create_user");
+
+        // A second user to collide the sso_id against.
+        let other = service
+            .create_user(
+                &format!("{}-other-sso", token),
+                "oidc",
+                &format!("{}-other", token),
+                None,
+                None,
+            )
+            .await
+            .expect("create_user other");
+
+        // Happy path: sso_id, name, email and avatar_url change; username and
+        // the admin flag are outside the UpdateUser surface and stay put.
+        let updated = service
+            .update_user(
+                user.id,
+                UpdateUser {
+                    sso_id: format!("{}-new-sso", token),
+                    name: Some(format!("{} new", token)),
+                    email: Some(format!("{}-new@example.com", token)),
+                    avatar_url: Some(format!("https://example.com/{}/a.png", token)),
+                },
+            )
+            .await
+            .expect("update_user");
+        assert_eq!(updated.sso_id, format!("{}-new-sso", token));
+        assert_eq!(
+            updated.name.as_deref(),
+            Some(format!("{} new", token).as_str())
+        );
+        assert_eq!(
+            updated.avatar_url.as_deref(),
+            Some(format!("https://example.com/{}/a.png", token).as_str())
+        );
+        assert_eq!(
+            updated.username,
+            format!("{}-name", token),
+            "username must not change"
+        );
+        assert!(!updated.admin, "update_user must not touch the admin flag");
+
+        // A colliding sso_id (UNIQUE) surfaces as Conflict.
+        assert!(
+            matches!(
+                service
+                    .update_user(
+                        other.id,
+                        UpdateUser {
+                            sso_id: format!("{}-new-sso", token),
+                            name: None,
+                            email: None,
+                            avatar_url: None,
+                        },
+                    )
+                    .await,
+                Err(AppError::Infra(InfraError::Conflict(_)))
+            ),
+            "a colliding sso_id must be a Conflict"
+        );
+
+        // Unknown user -> NotFound.
+        assert!(
+            matches!(
+                service
+                    .update_user(
+                        UserId(Uuid::new_v4()),
+                        UpdateUser {
+                            sso_id: format!("{}-unknown", token),
+                            name: None,
+                            email: None,
+                            avatar_url: None,
+                        },
+                    )
+                    .await,
+                Err(AppError::NotFound(_))
+            ),
+            "updating an unknown user should be NotFound"
+        );
+
+        service
+            .delete_user(user.id, false)
+            .await
+            .expect("delete_user");
+        service
+            .delete_user(other.id, false)
+            .await
+            .expect("delete_user");
+    }
+
+    #[tokio::test]
+    #[ignore = "requires Postgres"]
+    async fn create_user_for_admin_rejects_duplicates() {
+        let pool = get_or_create_test_pool().await;
+        let service = make_service(&pool);
+        let token = format!("crt-{}", Uuid::new_v4());
+        let sso_id = format!("{}-sso", token);
+        let username = format!("{}-name", token);
+
+        let created = service
+            .create_user_for_admin(CreateUser {
+                sso_id: sso_id.clone(),
+                username: username.clone(),
+                name: Some(format!("{} admin-created", token)),
+                email: None,
+                avatar_url: None,
+            })
+            .await
+            .expect("create_user_for_admin");
+        assert_eq!(created.sso_id, sso_id);
+        assert_eq!(created.username, username);
+        assert!(!created.admin, "admin-created users are non-admins");
+        assert!(!created.locked, "admin-created users are not locked");
+
+        // An existing sso_id is a Conflict (DB unique violation) — unlike the
+        // login upsert, the admin create never silently updates an existing
+        // user.
+        assert!(
+            matches!(
+                service
+                    .create_user_for_admin(CreateUser {
+                        sso_id: sso_id.clone(),
+                        username: format!("{}-other", token),
+                        name: None,
+                        email: None,
+                        avatar_url: None,
+                    })
+                    .await,
+                Err(AppError::Infra(InfraError::Conflict(_)))
+            ),
+            "an existing sso_id must be a Conflict"
+        );
+
+        // An existing username (different sso_id) is a Conflict too.
+        assert!(
+            matches!(
+                service
+                    .create_user_for_admin(CreateUser {
+                        sso_id: format!("{}-other-sso", token),
+                        username,
+                        name: None,
+                        email: None,
+                        avatar_url: None,
+                    })
+                    .await,
+                Err(AppError::Infra(InfraError::Conflict(_)))
+            ),
+            "an existing username must be a Conflict"
+        );
+
+        service
+            .delete_user(created.id, false)
+            .await
+            .expect("delete_user");
+    }
+
+    #[tokio::test]
+    #[ignore = "requires Postgres"]
+    async fn admin_target_is_protected_from_mutation() {
+        let pool = get_or_create_test_pool().await;
+        let service = make_service(&pool);
+        let sso_id = format!("admprot-{}", Uuid::new_v4());
+        let user = service
+            .create_user(&sso_id, "oidc", &format!("admprot-{}", sso_id), None, None)
+            .await
+            .expect("create_user");
+
+        service
+            .set_admin(user.id, true)
+            .await
+            .expect("set_admin(true)");
+
+        assert!(
+            matches!(
+                service
+                    .update_user(
+                        user.id,
+                        UpdateUser {
+                            sso_id: format!("{}-edited", sso_id),
+                            name: None,
+                            email: None,
+                            avatar_url: None,
+                        }
+                    )
+                    .await,
+                Err(AppError::BadRequest(_))
+            ),
+            "editing an admin user should be a BadRequest"
+        );
+        assert!(
+            matches!(
+                service.set_locked(user.id, true).await,
+                Err(AppError::BadRequest(_))
+            ),
+            "locking an admin user should be a BadRequest"
+        );
+        assert!(
+            matches!(
+                service.delete_user(user.id, false).await,
+                Err(AppError::BadRequest(_))
+            ),
+            "deleting an admin user should be a BadRequest"
+        );
+
+        // Demotion makes the user mutable again.
+        service
+            .set_admin(user.id, false)
+            .await
+            .expect("set_admin(false)");
+        service
+            .delete_user(user.id, false)
+            .await
+            .expect("delete_user after demotion");
+        assert!(
+            user_repository::find_by_id(&pool, user.id.0)
+                .await
+                .expect("find_by_id")
+                .is_none(),
+            "user should be gone after demotion and delete"
         );
     }
 }

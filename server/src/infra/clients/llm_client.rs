@@ -1281,7 +1281,7 @@ mod tests {
 
     /// Model id served by the local LLM server used by the ignored integration tests.
     fn test_llm_model() -> String {
-        std::env::var("TEST_LLM_MODEL").unwrap_or_else(|_| "Qwen4-35B".to_string())
+        std::env::var("TEST_LLM_MODEL").unwrap_or_else(|_| "Qwen3.8-27B".to_string())
     }
     use crate::domain::models::token_usage::TokenUsage;
     use crate::domain::models::tool::{LLMTool, ToolExecution};

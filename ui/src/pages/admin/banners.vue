@@ -161,97 +161,100 @@ async function deleteBanner(banner: Banner) {
     :title="t('admin.title')"
     :forbidden="forbidden"
     panel-id="bannersPanel"
+    :panel-ui="{ body: 'p-0 sm:p-0' }"
   >
-    <UContainer class="flex-1 overflow-auto p-0 sm:p-0">
-      <div class="flex flex-col gap-4 p-4">
-        <UTable
-          v-if="!loading"
-          :data="banners"
-          :columns="columns"
-          :get-row-id="getRowId"
-          :empty="t('admin.banners.empty')"
-        >
-          <template #title-cell="{ row }">
-            <span class="font-medium">{{ row.original.title }}</span>
-          </template>
-          <template #kind-cell="{ row }">
-            <UBadge
-              :color="row.original.kind === 'toast' ? 'secondary' : 'primary'"
+    <UContainer class="flex min-h-0 flex-1 flex-col p-0 sm:p-0">
+      <div class="min-h-0 flex-1 overflow-y-auto">
+        <div class="flex flex-col gap-4 px-4 pt-(--ui-header-height) pb-4 sm:px-6 sm:pb-6">
+          <UTable
+            v-if="!loading"
+            :data="banners"
+            :columns="columns"
+            :get-row-id="getRowId"
+            :empty="t('admin.banners.empty')"
+          >
+            <template #title-cell="{ row }">
+              <span class="font-medium">{{ row.original.title }}</span>
+            </template>
+            <template #kind-cell="{ row }">
+              <UBadge
+                :color="row.original.kind === 'toast' ? 'secondary' : 'primary'"
+                variant="soft"
+                size="sm"
+              >
+                {{ row.original.kind === 'toast' ? t('admin.banners.toast') : t('admin.banners.modal') }}
+              </UBadge>
+            </template>
+            <template #icon-cell="{ row }">
+              <UIcon
+                v-if="row.original.icon"
+                :name="BANNER_TOAST_ICONS[row.original.icon as keyof typeof BANNER_TOAST_ICONS]"
+                class="size-4 text-muted"
+              />
+              <span
+                v-else
+                class="text-muted"
+              >—</span>
+            </template>
+            <template #link-cell="{ row }">
+              <span
+                v-if="row.original.linkTitle ?? row.original.link"
+                class="text-muted"
+              >{{ row.original.linkTitle ?? row.original.link }}</span>
+              <span
+                v-else
+                class="text-muted"
+              >—</span>
+            </template>
+            <template #window-cell="{ row }">
+              <span class="text-muted">{{ formatWindow(row.original) }}</span>
+            </template>
+            <template #actions-cell="{ row }">
+              <div class="flex items-center gap-1">
+                <UButton
+                  icon="i-lucide-pencil"
+                  color="neutral"
+                  variant="ghost"
+                  size="xs"
+                  :aria-label="t('admin.banners.edit')"
+                  @click="openEditor(row.original)"
+                />
+                <UButton
+                  icon="i-lucide-flask-conical"
+                  color="neutral"
+                  variant="ghost"
+                  size="xs"
+                  :aria-label="t('admin.banners.test')"
+                  @click="testBanner(row.original)"
+                />
+                <UButton
+                  icon="i-lucide-trash"
+                  color="error"
+                  variant="ghost"
+                  size="xs"
+                  :aria-label="t('buttons.delete')"
+                  @click="deleteBanner(row.original)"
+                />
+              </div>
+            </template>
+          </UTable>
+          <div class="flex">
+            <UButton
+              icon="i-lucide-circle-plus"
+              :label="t('admin.banners.new')"
               variant="soft"
-              size="sm"
-            >
-              {{ row.original.kind === 'toast' ? t('admin.banners.toast') : t('admin.banners.modal') }}
-            </UBadge>
-          </template>
-          <template #icon-cell="{ row }">
-            <UIcon
-              v-if="row.original.icon"
-              :name="BANNER_TOAST_ICONS[row.original.icon as keyof typeof BANNER_TOAST_ICONS]"
-              class="size-4 text-muted"
+              @click="openEditor()"
             />
-            <span
-              v-else
-              class="text-muted"
-            >—</span>
-          </template>
-          <template #link-cell="{ row }">
-            <span
-              v-if="row.original.linkTitle ?? row.original.link"
-              class="text-muted"
-            >{{ row.original.linkTitle ?? row.original.link }}</span>
-            <span
-              v-else
-              class="text-muted"
-            >—</span>
-          </template>
-          <template #window-cell="{ row }">
-            <span class="text-muted">{{ formatWindow(row.original) }}</span>
-          </template>
-          <template #actions-cell="{ row }">
-            <div class="flex items-center gap-1">
-              <UButton
-                icon="i-lucide-pencil"
-                color="neutral"
-                variant="ghost"
-                size="xs"
-                :aria-label="t('admin.banners.edit')"
-                @click="openEditor(row.original)"
-              />
-              <UButton
-                icon="i-lucide-flask-conical"
-                color="neutral"
-                variant="ghost"
-                size="xs"
-                :aria-label="t('admin.banners.test')"
-                @click="testBanner(row.original)"
-              />
-              <UButton
-                icon="i-lucide-trash"
-                color="error"
-                variant="ghost"
-                size="xs"
-                :aria-label="t('buttons.delete')"
-                @click="deleteBanner(row.original)"
-              />
-            </div>
-          </template>
-        </UTable>
-        <div class="flex">
-          <UButton
-            icon="i-lucide-circle-plus"
-            :label="t('admin.banners.new')"
-            variant="soft"
-            @click="openEditor()"
-          />
-        </div>
-        <div
-          v-if="loading"
-          class="flex items-center justify-center py-10"
-        >
-          <UIcon
-            name="i-lucide-loader-circle"
-            class="size-6 animate-spin text-muted"
-          />
+          </div>
+          <div
+            v-if="loading"
+            class="flex items-center justify-center py-10"
+          >
+            <UIcon
+              name="i-lucide-loader-circle"
+              class="size-6 animate-spin text-muted"
+            />
+          </div>
         </div>
       </div>
     </UContainer>

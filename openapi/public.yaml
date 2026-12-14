@@ -1025,6 +1025,156 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+    post:
+      tags: [admin]
+      operationId: createUser
+      summary: Create a user (admin only)
+      description: |
+        Creates a user with a restricted field set: no `admin` flag (admin
+        access is granted exclusively through the internal API / CLI) and no
+        `ssoProvider` (oidc is the only provider). An existing `ssoId` or
+        `username` is a 409 — unlike the login upsert, this never silently
+        updates an existing user.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateUserRequest"
+      responses:
+        "201":
+          description: Created user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminUserResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /api/admin/users/{id}:
+    put:
+      tags: [admin]
+      operationId: updateUser
+      summary: Update a user (admin only)
+      description: |
+        Full replace of the editable profile fields (`ssoId`, `name`, `email`,
+        `avatarUrl`). `username` is immutable (the identity provider owns it)
+        and the `admin`/`locked` flags are not part of this surface. A
+        colliding `ssoId` is a 409. Admin users cannot be edited through
+        this endpoint — demote them first (CLI / internal API); a 400 is
+        returned.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/UserId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateUserRequest"
+      responses:
+        "200":
+          description: Updated user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminUserResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+    delete:
+      tags: [admin]
+      operationId: deleteUser
+      summary: Delete a user (admin only)
+      description: |
+        Deletes a user. With `purgeChats=true` the user's chats are deleted
+        first, in one transaction; otherwise chats are kept (their `owner`
+        becomes a dangling id) and only sessions cascade away. Admin users
+        cannot be deleted through this endpoint — demote them first (CLI /
+        internal API); a 400 is returned.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/UserId"
+        - name: purgeChats
+          in: query
+          description: Also delete the user's chats in the same transaction
+          schema:
+            type: boolean
+            default: false
+      responses:
+        "204":
+          description: Deleted
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/admin/users/{id}/locked:
+    patch:
+      tags: [admin]
+      operationId: setUserLocked
+      summary: Lock or unlock a user (admin only)
+      description: |
+        Sets the `locked` flag. Locked users get 401 on every authenticated
+        request (cookie session and stateless Bearer alike) and cannot obtain
+        a new session through the OIDC callback; existing sessions are kept
+        and expire on their own, so unlocking restores access. Admin users
+        cannot be locked through this endpoint — demote them first (CLI /
+        internal API); a 400 is returned.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/UserId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetLockedRequest"
+      responses:
+        "200":
+          description: Updated user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminUserResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
 
   /api/admin/stats:
     get:
@@ -1220,6 +1370,14 @@ components:
         type: string
         format: uuid
       description: Suggestion id
+    UserId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: User id
     BrandingAssetKind:
       name: kind
       in: path
@@ -1243,6 +1401,12 @@ components:
             $ref: "#/components/schemas/Error"
     Forbidden:
       description: Forbidden (not an admin)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Conflict:
+      description: Conflict (e.g. a duplicate value in a unique field)
       content:
         application/json:
           schema:
@@ -1987,7 +2151,7 @@ components:
           description: Total number of users matching the search filter
     AdminUserResponse:
       type: object
-      required: [id, username, ssoId, admin, createdAt]
+      required: [id, username, ssoId, admin, locked, createdAt]
       properties:
         id:
           type: string
@@ -2008,6 +2172,11 @@ components:
           nullable: true
         admin:
           type: boolean
+        locked:
+          type: boolean
+          description: >
+            Locked users get 401 on every authenticated request and cannot
+            create new sessions
         createdAt:
           type: string
           description: RFC 3339
@@ -2015,6 +2184,59 @@ components:
           type: string
           nullable: true
           description: RFC 3339
+
+    CreateUserRequest:
+      type: object
+      required: [ssoId, username]
+      description: >
+        Restricted field set: no `admin` flag (admin access is granted
+        exclusively through the internal API / CLI) and no `ssoProvider`
+        (oidc is the only provider).
+      properties:
+        ssoId:
+          type: string
+          description: SSO identity id (the OIDC `sub` claim); must be unique
+        username:
+          type: string
+          description: >
+            Login handle; set once at creation and immutable afterwards (the
+            identity provider owns it)
+        name:
+          type: string
+          nullable: true
+        email:
+          type: string
+          nullable: true
+        avatarUrl:
+          type: string
+          nullable: true
+
+    UpdateUserRequest:
+      type: object
+      required: [ssoId]
+      description: >
+        Full replace of the editable profile fields. `username` is immutable
+        and the `admin`/`locked` flags are not part of this surface.
+      properties:
+        ssoId:
+          type: string
+          description: SSO identity id (the OIDC `sub` claim); must be unique
+        name:
+          type: string
+          nullable: true
+        email:
+          type: string
+          nullable: true
+        avatarUrl:
+          type: string
+          nullable: true
+
+    SetLockedRequest:
+      type: object
+      required: [locked]
+      properties:
+        locked:
+          type: boolean
 
     # ── Statistics (admin) ────────────────────────────────────────────────
     StatsResponse:

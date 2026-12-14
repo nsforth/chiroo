@@ -116,7 +116,11 @@ pub async fn auth_middleware(
                 state.config.oidc_config().secure_cookie(),
             ))
         },
-        AuthResult::Expired | AuthResult::Invalid => return Ok(unauthorized_response()),
+        // Locked users get the same 401: the session is rejected before any
+        // handler runs (verify_or_refresh already logged status="user_locked").
+        AuthResult::Expired | AuthResult::Invalid | AuthResult::Locked => {
+            return Ok(unauthorized_response())
+        },
     };
 
     let mut response = next.run(request).await;

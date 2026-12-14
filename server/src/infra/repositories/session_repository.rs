@@ -15,7 +15,7 @@ use uuid::Uuid;
 use crate::domain::models::session::SessionId;
 use crate::domain::models::session::{ProviderSessionId, Session};
 use crate::domain::models::user::UserId;
-use crate::infra::db::schema::sessions;
+use crate::infra::db::schema::{sessions, users};
 use crate::infra::errors::{map_infra_error, InfraError};
 use crate::utils::crypto::{self, KEY_LEN};
 
@@ -159,15 +159,16 @@ impl SessionRepository {
         &self,
         pool: &deadpool_diesel::postgres::Pool,
         cookie_token: &SecretBox<str>,
-    ) -> Result<Option<Session>, InfraError> {
+    ) -> Result<Option<(Session, bool)>, InfraError> {
         let hash = crypto::sha256_hex(cookie_token.expose_secret().as_bytes());
         let conn = pool.get().await.map_err(map_infra_error)?;
         let res = conn
             .interact(move |conn| {
                 sessions::table
+                    .inner_join(users::table)
                     .filter(sessions::cookie_token_hash.eq(hash))
-                    .select(SessionDb::as_select())
-                    .get_result::<SessionDb>(conn)
+                    .select((SessionDb::as_select(), users::locked))
+                    .get_result::<(SessionDb, bool)>(conn)
                     .optional()
             })
             .await
@@ -175,7 +176,7 @@ impl SessionRepository {
             .map_err(map_infra_error)?;
 
         match res {
-            Some(db) => Ok(Some(self.session_from_db(db)?)),
+            Some((db, user_locked)) => Ok(Some((self.session_from_db(db)?, user_locked))),
             None => Ok(None),
         }
     }
@@ -281,13 +282,14 @@ mod integration {
             .await
             .expect("session upsert failed");
 
-        let found = repo
+        let (found, user_locked) = repo
             .find_by_cookie_token(&pool, &cookie_token)
             .await
             .expect("find failed")
             .expect("session not found by cookie token");
         assert_eq!(found.id.0, session.id.0);
         assert_eq!(found.user_id.0, user.id);
+        assert!(!user_locked, "a newly created user is not locked");
 
         let other_token = crypto::random_token().expect("random token");
         let missing = repo
@@ -316,11 +318,28 @@ mod integration {
             .expect("find failed");
         assert!(stale.is_none(), "stale cookie token must not resolve");
 
-        let found = repo
+        let (found, _) = repo
             .find_by_cookie_token(&pool, &rotated_token)
             .await
             .expect("find failed")
             .expect("rotated session not found");
         assert_eq!(found.id.0, rotated.id.0);
+
+        // The join must surface the owner's locked flag: lock the user and
+        // the same session lookup reports locked = true.
+        user_repository::set_locked(&pool, user.id, true)
+            .await
+            .expect("set_locked failed")
+            .expect("user row missing");
+        let (_, user_locked) = repo
+            .find_by_cookie_token(&pool, &rotated_token)
+            .await
+            .expect("find failed")
+            .expect("session not found after locking");
+        assert!(user_locked, "locked flag must come through the join");
+
+        user_repository::delete_user(&pool, user.id)
+            .await
+            .expect("delete_user failed");
     }
 }

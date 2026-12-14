@@ -80,11 +80,17 @@ pub(crate) struct User {
     pub(crate) id: String,
     pub(crate) username: String,
     pub(crate) admin: bool,
+    pub(crate) locked: bool,
 }
 
 #[derive(Debug, Serialize)]
 pub(crate) struct UpdateUserRequest {
     pub(crate) admin: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub(crate) struct SetLockedRequest {
+    pub(crate) locked: bool,
 }
 
 #[derive(Debug, Deserialize, Serialize)]

@@ -16,7 +16,7 @@ use crate::handlers::internal::knowledge_bases::{
     create_kb, delete_kb, get_kb, list_kbs, update_kb,
 };
 use crate::handlers::internal::users::{
-    create_user, delete_user, get_user_by_username, update_user_admin,
+    create_user, delete_user, get_user_by_username, set_user_locked, update_user_admin,
 };
 use crate::state::AppState;
 
@@ -43,6 +43,7 @@ pub fn internal_api_router(state: AppState) -> Router {
         .route("/", get(get_user_by_username))
         .route("/", post(create_user))
         .route("/{id}", patch(update_user_admin))
+        .route("/{id}/locked", patch(set_user_locked))
         .route("/{id}", delete(delete_user));
 
     let banner_router = Router::new()

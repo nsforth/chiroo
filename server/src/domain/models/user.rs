@@ -23,8 +23,26 @@ pub struct User {
     pub email: Option<String>,
     pub avatar_url: Option<String>,
     pub admin: bool,
+    pub locked: bool,
     pub created_at: NaiveDateTime,
     pub last_login_at: Option<NaiveDateTime>,
+}
+
+#[derive(Debug, Clone)]
+pub struct CreateUser {
+    pub sso_id: String,
+    pub username: String,
+    pub name: Option<String>,
+    pub email: Option<String>,
+    pub avatar_url: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct UpdateUser {
+    pub sso_id: String,
+    pub name: Option<String>,
+    pub email: Option<String>,
+    pub avatar_url: Option<String>,
 }
 
 impl User {
@@ -97,6 +115,7 @@ mod tests {
             email: None,
             avatar_url: None,
             admin: false,
+            locked: false,
             created_at: NaiveDateTime::MIN,
             last_login_at: None,
         }

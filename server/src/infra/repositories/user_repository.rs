@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use tracing::instrument;
 use uuid::Uuid;
 
-use crate::domain::models::user::{SortDirection, User, UserId, UserSortField};
+use crate::domain::models::user::{SortDirection, UpdateUser, User, UserId, UserSortField};
 use crate::infra::db::schema::chats;
 use crate::infra::db::schema::users;
 use crate::infra::errors::{map_infra_error, InfraError};
@@ -28,6 +28,7 @@ pub struct UserDb {
     pub email: Option<String>,
     pub avatar_url: Option<String>,
     pub admin: bool,
+    pub locked: bool,
     pub created_at: NaiveDateTime,
     pub last_login_at: Option<NaiveDateTime>,
 }
@@ -84,6 +85,45 @@ pub async fn upsert(
                     users::email.eq(excluded(users::email)),
                     users::avatar_url.eq(excluded(users::avatar_url)),
                 ))
+                .returning(UserDb::as_returning())
+                .get_result(conn)
+        })
+        .await
+        .map_err(map_infra_error)?
+        .map_err(map_infra_error)?;
+
+    Ok(res)
+}
+
+#[instrument(level = "debug", skip(pool, avatar_url))]
+pub async fn insert(
+    pool: &deadpool_diesel::postgres::Pool,
+    sso_id: &str,
+    sso_provider: &str,
+    name: Option<&str>,
+    username: &str,
+    email: Option<&str>,
+    avatar_url: Option<&str>,
+) -> Result<UserDb, InfraError> {
+    let sso_id_owned = sso_id.to_string();
+    let sso_provider_owned = sso_provider.to_string();
+    let name_owned = name.map(|s| s.to_string());
+    let username_owned = username.to_string();
+    let email_owned = email.map(|s| s.to_string());
+    let avatar_url_owned = avatar_url.map(|s| s.to_string());
+
+    let conn = pool.get().await.map_err(map_infra_error)?;
+    let res = conn
+        .interact(move |conn| {
+            diesel::insert_into(users::table)
+                .values(UpsertUser {
+                    sso_id: sso_id_owned,
+                    sso_provider: sso_provider_owned,
+                    name: name_owned,
+                    username: username_owned,
+                    email: email_owned,
+                    avatar_url: avatar_url_owned,
+                })
                 .returning(UserDb::as_returning())
                 .get_result(conn)
         })
@@ -223,7 +263,7 @@ pub async fn list_paginated(
                 // `id` breaks ties for deterministic pagination.
                 let rows = diesel::sql_query(format!(
                     "SELECT id, sso_id, sso_provider, name, username, email,
-                        avatar_url, admin, created_at, last_login_at
+                        avatar_url, admin, locked, created_at, last_login_at
                  FROM users
                  WHERE {USER_SEARCH_WHERE}
                  ORDER BY {column} {direction}, id {direction}
@@ -263,6 +303,57 @@ pub async fn set_admin(
             diesel::update(users::table)
                 .filter(users::id.eq(id))
                 .set(users::admin.eq(admin))
+                .returning(UserDb::as_returning())
+                .get_result::<UserDb>(conn)
+                .optional()
+        })
+        .await
+        .map_err(map_infra_error)?
+        .map_err(map_infra_error)?;
+
+    Ok(res)
+}
+
+#[instrument(level = "debug", skip(pool))]
+pub async fn update_profile(
+    pool: &deadpool_diesel::postgres::Pool,
+    id: Uuid,
+    update: UpdateUser,
+) -> Result<Option<UserDb>, InfraError> {
+    let conn = pool.get().await.map_err(map_infra_error)?;
+    let res = conn
+        .interact(move |conn| {
+            diesel::update(users::table)
+                .filter(users::id.eq(id))
+                .set((
+                    users::sso_id.eq(update.sso_id),
+                    users::name.eq(update.name),
+                    users::email.eq(update.email),
+                    users::avatar_url.eq(update.avatar_url),
+                ))
+                .returning(UserDb::as_returning())
+                .get_result::<UserDb>(conn)
+                .optional()
+        })
+        .await
+        .map_err(map_infra_error)?
+        .map_err(map_infra_error)?;
+
+    Ok(res)
+}
+
+#[instrument(level = "debug", skip(pool))]
+pub async fn set_locked(
+    pool: &deadpool_diesel::postgres::Pool,
+    id: Uuid,
+    locked: bool,
+) -> Result<Option<UserDb>, InfraError> {
+    let conn = pool.get().await.map_err(map_infra_error)?;
+    let res = conn
+        .interact(move |conn| {
+            diesel::update(users::table)
+                .filter(users::id.eq(id))
+                .set(users::locked.eq(locked))
                 .returning(UserDb::as_returning())
                 .get_result::<UserDb>(conn)
                 .optional()
@@ -348,6 +439,7 @@ impl From<UserDb> for User {
             email: db.email,
             avatar_url: db.avatar_url,
             admin: db.admin,
+            locked: db.locked,
             created_at: db.created_at,
             last_login_at: db.last_login_at,
         }

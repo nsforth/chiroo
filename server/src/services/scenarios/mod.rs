@@ -510,6 +510,7 @@ mod tests {
             email: None,
             avatar_url: None,
             admin: false,
+            locked: false,
             created_at: chrono::NaiveDateTime::MIN,
             last_login_at: None,
         }

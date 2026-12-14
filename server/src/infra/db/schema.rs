@@ -128,6 +128,7 @@ diesel::table! {
         email -> Nullable<Text>,
         avatar_url -> Nullable<Text>,
         admin -> Bool,
+        locked -> Bool,
         created_at -> Timestamptz,
         last_login_at -> Nullable<Timestamptz>,
     }

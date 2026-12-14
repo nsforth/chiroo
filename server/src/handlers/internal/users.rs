@@ -37,6 +37,11 @@ pub struct DeleteUserQuery {
     pub purge_chats: bool,
 }
 
+#[derive(Deserialize)]
+pub struct SetLockedRequest {
+    pub locked: bool,
+}
+
 #[derive(Serialize)]
 pub struct UserResponse {
     pub id: String,
@@ -44,6 +49,7 @@ pub struct UserResponse {
     pub username: String,
     pub email: Option<String>,
     pub admin: bool,
+    pub locked: bool,
     #[serde(rename = "createdAt")]
     pub created_at: String,
 }
@@ -56,6 +62,7 @@ impl From<User> for UserResponse {
             username: user.username,
             email: user.email,
             admin: user.admin,
+            locked: user.locked,
             created_at: user.created_at.and_utc().to_rfc3339(),
         }
     }
@@ -78,6 +85,18 @@ pub async fn update_user_admin(
     JsonExtractor(body): JsonExtractor<UpdateUserRequest>,
 ) -> Result<Json<UserResponse>, ErrorResponse> {
     let user = state.user_service.set_admin(UserId(id), body.admin).await?;
+    Ok(Json(user.into()))
+}
+
+pub async fn set_user_locked(
+    State(state): State<AppState>,
+    PathExtractor(id): PathExtractor<Uuid>,
+    JsonExtractor(body): JsonExtractor<SetLockedRequest>,
+) -> Result<Json<UserResponse>, ErrorResponse> {
+    let user = state
+        .user_service
+        .set_locked(UserId(id), body.locked)
+        .await?;
     Ok(Json(user.into()))
 }
 
@@ -150,6 +169,17 @@ mod tests {
         )
         .expect("deserialize with null ssoProvider");
         assert_eq!(body.sso_provider, None);
+    }
+
+    #[test]
+    fn set_locked_request_deserializes() {
+        let body: SetLockedRequest =
+            serde_json::from_value(json!({ "locked": true })).expect("deserialize");
+        assert!(body.locked);
+
+        let body: SetLockedRequest =
+            serde_json::from_value(json!({ "locked": false })).expect("deserialize");
+        assert!(!body.locked);
     }
 
     #[test]

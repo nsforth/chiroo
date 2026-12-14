@@ -23,11 +23,25 @@ pub enum AuthResult {
     Refreshed(AuthUser, SecretBox<str>),
     Expired,
     Invalid,
+    Locked,
 }
 
 impl OperationResult for AuthResult {
     fn is_success(&self) -> bool {
         matches!(self, AuthResult::Valid(_) | AuthResult::Refreshed(_, _))
+    }
+
+    fn status(&self) -> &'static str {
+        match self {
+            AuthResult::Locked => "user_locked",
+            _ => {
+                if self.is_success() {
+                    "success"
+                } else {
+                    "failed"
+                }
+            },
+        }
     }
 }
 
@@ -38,6 +52,7 @@ impl std::fmt::Display for AuthResult {
             AuthResult::Refreshed(_, _) => write!(f, "refreshed"),
             AuthResult::Expired => write!(f, "expired"),
             AuthResult::Invalid => write!(f, "invalid"),
+            AuthResult::Locked => write!(f, "locked"),
         }
     }
 }
@@ -102,7 +117,7 @@ impl AuthService {
     async fn lookup_session(
         &self,
         cookie_token: &SecretBox<str>,
-    ) -> Result<Option<Session>, InfraError> {
+    ) -> Result<Option<(Session, bool)>, InfraError> {
         debug!(status = "cache_miss");
         self.session_repo
             .find_by_cookie_token(&self.pool, cookie_token)
@@ -126,24 +141,30 @@ impl AuthService {
     #[instrument(skip(self))]
     pub async fn verify_or_refresh(&self, cookie_token: &SecretBox<str>) -> AuthResult {
         let result = match self.lookup_session(cookie_token).await {
-            Ok(Some(session)) => match self.verify_access_token(&session.access_token).await {
-                TokenStatus::Valid(_) => AuthResult::Valid(AuthUser {
-                    user_id: session.user_id,
-                    session_id: Some(session.id.0.to_string()),
-                }),
-                TokenStatus::Expired(_) => match self.refresh_session(session).await {
-                    Ok((new_cookie_token, auth_user)) => {
-                        AuthResult::Refreshed(auth_user, new_cookie_token)
-                    },
-                    Err(e) => {
-                        warn!(error = e.to_string(), status = "refresh_failed");
-                        AuthResult::Expired
-                    },
-                },
-                TokenStatus::Invalid(reason) => {
-                    warn!(error = reason, status = "invalid_token");
-                    AuthResult::Invalid
-                },
+            Ok(Some((session, user_locked))) => {
+                if user_locked {
+                    AuthResult::Locked
+                } else {
+                    match self.verify_access_token(&session.access_token).await {
+                        TokenStatus::Valid(_) => AuthResult::Valid(AuthUser {
+                            user_id: session.user_id,
+                            session_id: Some(session.id.0.to_string()),
+                        }),
+                        TokenStatus::Expired(_) => match self.refresh_session(session).await {
+                            Ok((new_cookie_token, auth_user)) => {
+                                AuthResult::Refreshed(auth_user, new_cookie_token)
+                            },
+                            Err(e) => {
+                                warn!(error = e.to_string(), status = "refresh_failed");
+                                AuthResult::Expired
+                            },
+                        },
+                        TokenStatus::Invalid(reason) => {
+                            warn!(error = reason, status = "invalid_token");
+                            AuthResult::Invalid
+                        },
+                    }
+                }
             },
             Ok(None) => {
                 warn!(status = "not_found");
@@ -184,6 +205,10 @@ impl AuthService {
             },
             Err(e) => return Err(e.into()),
         };
+        if user.locked {
+            warn!(sso_id = %claims.sub, status = "user_locked");
+            return Err(AppError::Unauthorized);
+        }
         let result = Ok(AuthUser {
             user_id: user.id,
             session_id: None,
@@ -233,6 +258,11 @@ impl AuthService {
             picture.as_deref(),
         )
         .await?;
+
+        if user.locked {
+            warn!(sso_id = %sub, status = "user_locked");
+            return Err(AppError::Unauthorized);
+        }
 
         let cookie_token = crypto::random_token().map_err(AppError::from)?;
 

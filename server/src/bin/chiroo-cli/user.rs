@@ -2,7 +2,7 @@ use anyhow::{bail, Result};
 use clap::{Subcommand, ValueEnum};
 
 use crate::api::Api;
-use crate::models::{CreateUserRequest, UpdateUserRequest, User};
+use crate::models::{CreateUserRequest, SetLockedRequest, UpdateUserRequest, User};
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
 pub(crate) enum AdminValue {
@@ -18,7 +18,7 @@ impl AdminValue {
 
 #[derive(Subcommand)]
 pub(crate) enum UserCommand {
-    /// Change a user's admin flag
+    /// Change a user's admin flag and/or lock state
     Change {
         /// User UUID
         #[arg(
@@ -32,7 +32,13 @@ pub(crate) enum UserCommand {
         username: Option<String>,
         /// Grant or revoke admin access
         #[arg(long, value_enum)]
-        admin: AdminValue,
+        admin: Option<AdminValue>,
+        /// Lock the user (401 on every request; sessions are kept)
+        #[arg(long, conflicts_with = "unlock")]
+        lock: bool,
+        /// Unlock the user
+        #[arg(long, conflicts_with = "lock")]
+        unlock: bool,
     },
     /// Create or update a user by SSO identity (always as a non-admin;
     /// grant admin separately with `user change`)
@@ -77,7 +83,9 @@ pub(crate) async fn run(api: &Api, command: UserCommand) -> Result<()> {
             id,
             username,
             admin,
-        } => cmd_user_change(api, &id, &username, admin).await,
+            lock,
+            unlock,
+        } => cmd_user_change(api, &id, &username, admin, lock, unlock).await,
         UserCommand::Create {
             sso_id,
             sso_provider,
@@ -97,8 +105,13 @@ async fn cmd_user_change(
     api: &Api,
     id: &Option<String>,
     username: &Option<String>,
-    admin: AdminValue,
+    admin: Option<AdminValue>,
+    lock: bool,
+    unlock: bool,
 ) -> Result<()> {
+    if admin.is_none() && !lock && !unlock {
+        bail!("either --admin, --lock or --unlock is required");
+    }
     let user_id = match id {
         Some(id) => id.clone(),
         None => {
@@ -113,20 +126,38 @@ async fn cmd_user_change(
         },
     };
 
-    let user: User = api
-        .send_json(
-            reqwest::Method::PATCH,
-            &format!("/internal/api/users/{user_id}"),
-            &UpdateUserRequest {
-                admin: admin.as_bool(),
-            },
-        )
-        .await?;
+    // Applied in order (admin first): each request returns the updated user,
+    // so the last response is the final state.
+    let mut user: Option<User> = None;
+    if let Some(admin) = admin {
+        user = Some(
+            api.send_json(
+                reqwest::Method::PATCH,
+                &format!("/internal/api/users/{user_id}"),
+                &UpdateUserRequest {
+                    admin: admin.as_bool(),
+                },
+            )
+            .await?,
+        );
+    }
+    if lock || unlock {
+        user = Some(
+            api.send_json(
+                reqwest::Method::PATCH,
+                &format!("/internal/api/users/{user_id}/locked"),
+                &SetLockedRequest { locked: lock },
+            )
+            .await?,
+        );
+    }
+    let user = user.expect("one of --admin/--lock/--unlock was validated above");
 
     println!(
-        "Updated user {}: admin={}",
+        "Updated user {}: admin={}, locked={}",
         user.id,
-        if user.admin { "yes" } else { "no" }
+        if user.admin { "yes" } else { "no" },
+        if user.locked { "yes" } else { "no" }
     );
     Ok(())
 }

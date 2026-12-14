@@ -75,73 +75,76 @@ const columns = computed<TableColumn<VoteAdmin>[]>(() => [
     :title="t('admin.title')"
     :forbidden="forbidden"
     panel-id="adminPanel"
+    :panel-ui="{ body: 'p-0 sm:p-0' }"
   >
-    <UContainer class="flex-1 overflow-auto p-0 sm:p-0">
-      <div class="flex flex-col gap-4 p-4">
-        <UTable
-          v-if="!loading"
-          :data="items"
-          :columns="columns"
-          :get-row-id="getRowId"
-          :empty="t('admin.votes.empty')"
-        >
-          <template #user-cell="{ row }">
-            <div class="flex items-center gap-2.5">
-              <UAvatar
-                :src="row.original.user.avatar || undefined"
-                :alt="row.original.user.name || row.original.user.username"
-                class="size-8 shrink-0"
-              />
-              <div class="flex min-w-0 flex-col leading-tight">
-                <span class="truncate font-medium">{{ row.original.user.name || row.original.user.username }}</span>
-                <span class="text-xs text-muted">@{{ row.original.user.username }}</span>
+    <UContainer class="flex min-h-0 flex-1 flex-col p-0 sm:p-0">
+      <div class="min-h-0 flex-1 overflow-y-auto">
+        <div class="flex flex-col gap-4 px-4 pt-(--ui-header-height) pb-4 sm:px-6 sm:pb-6">
+          <UTable
+            v-if="!loading"
+            :data="items"
+            :columns="columns"
+            :get-row-id="getRowId"
+            :empty="t('admin.votes.empty')"
+          >
+            <template #user-cell="{ row }">
+              <div class="flex items-center gap-2.5">
+                <UAvatar
+                  :src="row.original.user.avatar || undefined"
+                  :alt="row.original.user.name || row.original.user.username"
+                  class="size-8 shrink-0"
+                />
+                <div class="flex min-w-0 flex-col leading-tight">
+                  <span class="truncate font-medium">{{ row.original.user.name || row.original.user.username }}</span>
+                  <span class="text-xs text-muted">@{{ row.original.user.username }}</span>
+                </div>
               </div>
-            </div>
-          </template>
-          <template #votedAt-cell="{ row }">
-            <span class="text-muted">{{ formatDate(row.original.votedAt) }}</span>
-          </template>
-          <template #model-cell="{ row }">
-            <ModelBadge :model="row.original.model" />
-          </template>
-          <template #chatTitle-cell="{ row }">
-            <ULink
-              :to="`/chat/${row.original.chatId}`"
-              target="_blank"
-            >
-              {{ row.original.chatTitle ?? t('admin.votes.untitled') }}
-            </ULink>
-          </template>
-          <template #isUpvoted-cell="{ row }">
-            <UBadge
-              :color="row.original.isUpvoted ? 'success' : 'error'"
-              :icon="row.original.isUpvoted ? 'i-lucide-thumbs-up' : 'i-lucide-thumbs-down'"
-              variant="soft"
-              size="sm"
-            >
-              {{ row.original.isUpvoted ? t('admin.votes.like') : t('admin.votes.dislike') }}
-            </UBadge>
-          </template>
-        </UTable>
+            </template>
+            <template #votedAt-cell="{ row }">
+              <span class="text-muted">{{ formatDate(row.original.votedAt) }}</span>
+            </template>
+            <template #model-cell="{ row }">
+              <ModelBadge :model="row.original.model" />
+            </template>
+            <template #chatTitle-cell="{ row }">
+              <ULink
+                :to="`/chat/${row.original.chatId}`"
+                target="_blank"
+              >
+                {{ row.original.chatTitle ?? t('admin.votes.untitled') }}
+              </ULink>
+            </template>
+            <template #isUpvoted-cell="{ row }">
+              <UBadge
+                :color="row.original.isUpvoted ? 'success' : 'error'"
+                :icon="row.original.isUpvoted ? 'i-lucide-thumbs-up' : 'i-lucide-thumbs-down'"
+                variant="soft"
+                size="sm"
+              >
+                {{ row.original.isUpvoted ? t('admin.votes.like') : t('admin.votes.dislike') }}
+              </UBadge>
+            </template>
+          </UTable>
 
-        <div
-          v-if="loading"
-          class="flex items-center justify-center py-10"
-        >
-          <UIcon
-            name="i-lucide-loader-circle"
-            class="size-6 animate-spin text-muted"
-          />
-        </div>
-        <div
-          v-if="total > pageSize"
-          class="flex justify-end"
-        >
-          <UPagination
-            v-model:page="page"
-            :total="total"
-            :items-per-page="pageSize"
-          />
+          <div
+            v-if="loading"
+            class="flex items-center justify-center py-10"
+          >
+            <UIcon
+              name="i-lucide-loader-circle"
+              class="size-6 animate-spin text-muted"
+            />
+          </div>
+          <div
+            v-if="total > pageSize"
+            class="flex justify-end"
+          >
+            <UPagination
+              v-model:page="page"
+              :total="total"
+              :items-per-page="pageSize"
+            />
+          </div>
         </div>
       </div>
     </UContainer>

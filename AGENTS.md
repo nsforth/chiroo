@@ -36,10 +36,10 @@ intentionally unauthenticated public/internal endpoints).
 ## Backend architecture (DDD)
 
 ```
-handlers/  → HTTP layer, converts domain ↔ requests/responses/DTOs
+handlers/  → HTTP layer, converts domain ↔ requests/responses/DTOs, no logic, only DTOs validations and service level calls
 services/  → business logic, orchestrates repositories
 infra/     → Diesel schema, repositories (SQL queries)
-domain/    → pure data types (Chat, ChatId, UserId, Vote, Scenario, Round, MessageId)
+domain/    → domain models (DDD style), pure data types (Chat, ChatId, UserId, Vote, Scenario, Round, MessageId, ...)
 utils/     → shared utilities (custom Axum extractors, crypto, text helpers)
 ```
 `AppState` is the DI container holding all services.
@@ -293,7 +293,7 @@ Canonical non-success/positive tokens (code inventory):
 `"not_found"`, `"started"`, `"completed"`, `"completed_with_errors"`,
 `"index_failed"`, `"qdrant_cleanup_failed"`, `"collection_delete_failed"`,
 `"invalid_token"`, `"refresh_failed"`, `"session_lookup_failed"`, `"user_not_found"`,
-`"last_login_update_failed"`,
+`"user_locked"`, `"last_login_update_failed"`,
 `"openai_api_internal_error"`, `"update_scenario_failed"`, `"cleanup_failed"`,
 `"prompt_rendered"`, `"round_start"`, `"llm_call_start"`, `"llm_call_start_json"`,
 `"llm_call_finish"`, `"llm_call_finish_json"`, `"round_finished"`, `"round_finished_json"`,
@@ -376,18 +376,18 @@ pub async fn delete_chat(&self, chat_id: &ChatId, user_id: &UserId) -> Result<()
    (per-request noise); auth failures stay at `warn`.
 4. `cleanup_expired` with `deleted = 0` — `debug` (nothing to report).
 5. Admin-middleware rejections (403) — `debug`.
- 6. `BannerService::list_all` success — `debug` (the public list is polled by the frontend
+6. `BannerService::list_all` success — `debug` (the public list is polled by the frontend
     every 30 s; the failure path stays `warn`).
- 7. `SuggestionService::list_all` success — `debug` (the public list is loaded on home page
+7. `SuggestionService::list_all` success — `debug` (the public list is loaded on home page
     mount; the failure path stays `warn`).
- 8. OIDC client lifecycle in `oidc_client`: `OidcClient::new` logs
+8. OIDC client lifecycle in `oidc_client`: `OidcClient::new` logs
     `status = "oidc_client_created"`, and the cached `fetch_jwk_set` method logs
     `jwks_fetch_started` / `jwks_fetched` — `info`: rare, important events (the
     client is created once per process, lazily on the first request via
     `Arc<OnceCell>`; JWKS is refetched at most once per cache TTL), meant to be
     visible at the default log level. This departs from the client "no entry/exit
     logging" convention; client error detail stays at `debug` (exception 1).
- 9. Auth lookup cache misses in `auth_service`: the `#[cached]` bodies of
+9. Auth lookup cache misses in `auth_service`: the `#[cached]` bodies of
     `lookup_session` / `lookup_user_by_sso_id` log `status = "cache_miss"` at
     `debug` — a `#[cached]` body runs only on a cache miss, so this is the only
     visibility into how often the auth middleware actually hits the DB (cache
@@ -452,7 +452,7 @@ Integration tests require two external services:
   applied automatically on first use.
 - **A local LLM server** (OpenAI-compatible, e.g. llama.cpp) for the `llm_client` round tests
   (tool-call loop, reasoning). Base URL and model come from `TEST_LLM_BASE_URL` (default
-  `http://127.0.0.1:8888/v1`) and `TEST_LLM_MODEL` (default `Qwen4-35B`). The model must support
+  `http://127.0.0.1:8888/v1`) and `TEST_LLM_MODEL` (default `Qwen3.8-27B`). The model must support
   tool calls and emit `reasoning_content`.
 
 ### Coverage
@@ -517,11 +517,29 @@ Reports are written to `server/target/llvm-cov/` (gitignored).
 - `verify_token(token, jwks, issuer)` is a pure function — testable without async/HTTP.
   Uses `jsonwebtoken::jwk::JwkSet::find(kid)` + `DecodingKey::try_from(jwk)`.
   Algorithm taken from token header (`header.alg`), not JWK.
-- `AuthResult` enum: `Valid(AuthUser)`, `Refreshed(AuthUser, cookie_token)`, `Expired`, `Invalid`.
-  `AuthService::verify_or_refresh(cookie_token)` does a single session lookup by the cookie
-  token's SHA-256 (`sessions.cookie_token_hash`) and verifies the session's *stored*
-  access token — user identity comes from `session.user_id`, not a separate `users` query.
-  A cookie token that matches no session row is `Invalid` (`status = "not_found"`).
+- `AuthResult` enum: `Valid(AuthUser)`, `Refreshed(AuthUser, cookie_token)`, `Expired`, `Invalid`,
+  `Locked`. `AuthService::verify_or_refresh(cookie_token)` does a single session lookup by the
+  cookie token's SHA-256 (`sessions.cookie_token_hash`), joining `users` so the owner's `locked`
+  flag comes back in the same query (no second round-trip per request) — user identity comes
+  from `session.user_id`, not a separate `users` query. A cookie token that matches no session
+  row is `Invalid` (`status = "not_found"`).
+- User locking (`users.locked`): a locked user is rejected with 401 at the authentication layer
+  on all three paths — cookie (`verify_or_refresh` → `AuthResult::Locked`, before token
+  verification/refresh, so locked sessions are never refreshed), Bearer (`verify_api_token`
+  checks the already-loaded user, free) and the OIDC callback (`handle_callback` refuses to
+  create a session for a locked user; the callback redirects to `/auth/error`, breaking the
+  401 → login-redirect → 401 loop). Sessions are NOT deleted on lock — they are blocked
+  per-request and expire on their own, so unlocking restores access. All three paths log
+  `status = "user_locked"`. Locking is set through the admin API
+  (`PATCH /api/admin/users/{id}/locked`) or the internal API / CLI
+  (`PATCH /internal/api/users/{id}/locked`, `chiroo-cli user change
+  --lock/--unlock`) — both delegate to the same `UserService::set_locked`.
+  Admin users cannot be edited, locked or
+  deleted through any API — the admin API (`PUT/PATCH/DELETE
+  /api/admin/users/...`) and the internal API (`DELETE
+  /internal/api/users/{id}`) both reject an admin target with 400; demote
+  them first via the internal API / CLI (`chiroo-cli user change --admin
+  no`), then the user becomes mutable.
 - Refresh flow: when the stored access token is expired, `verify_or_refresh` calls
   `refresh_session` — which refreshes via OIDC, generates a fresh cookie token, upserts the
   new tokens, and returns new `AuthUser` + the new `cookie_token` (`Refreshed`). The cookie

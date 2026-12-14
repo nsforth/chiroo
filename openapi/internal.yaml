@@ -542,7 +542,9 @@ paths:
       summary: Delete a user
       description: >
         The user's chats are kept by default; `purgeChats=true` deletes them
-        in the same transaction.
+        in the same transaction. Deleting an admin user returns 400 — demote
+        them first (`PATCH /internal/api/users/{id}` with `admin=false` or
+        `chiroo-cli user change --admin no`).
       parameters:
         - $ref: "#/components/parameters/UserId"
         - name: purgeChats
@@ -553,6 +555,43 @@ paths:
       responses:
         "204":
           description: Deleted
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /internal/api/users/{id}/locked:
+    patch:
+      tags: [users]
+      operationId: setUserLocked
+      summary: Lock or unlock a user
+      description: >
+        Sets the `locked` flag (ops channel for the admin panel's lock
+        action). Locked users get 401 on every authenticated request and
+        cannot create new sessions; existing sessions are kept and expire on
+        their own, so unlocking restores access. Admin users cannot be
+        locked — demote them first; a 400 is returned.
+      parameters:
+        - $ref: "#/components/parameters/UserId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [locked]
+              properties:
+                locked:
+                  type: boolean
+      responses:
+        "200":
+          description: Updated user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserResponse"
         "400":
           $ref: "#/components/responses/BadRequest"
         "404":
@@ -935,7 +974,7 @@ components:
           type: string
     UserResponse:
       type: object
-      required: [id, username, admin, createdAt]
+      required: [id, username, admin, locked, createdAt]
       properties:
         id:
           type: string
@@ -950,6 +989,11 @@ components:
           nullable: true
         admin:
           type: boolean
+        locked:
+          type: boolean
+          description: >
+            Locked users get 401 on every authenticated request and cannot
+            create new sessions
         createdAt:
           type: string
           description: RFC 3339

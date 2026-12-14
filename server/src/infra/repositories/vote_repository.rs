@@ -114,6 +114,7 @@ pub struct VoteWithChatDb {
     pub email: Option<String>,
     pub avatar_url: Option<String>,
     pub admin: bool,
+    pub locked: bool,
     pub user_created_at: NaiveDateTime,
     pub model: String,
 }
@@ -147,6 +148,7 @@ pub async fn list_all(
                         users::email,
                         users::avatar_url,
                         users::admin,
+                        users::locked,
                         users::created_at,
                         scenarios::name,
                     ))
@@ -203,6 +205,7 @@ impl From<VoteWithChatDb> for VoteWithChat {
                 email: db.email,
                 avatar_url: db.avatar_url,
                 admin: db.admin,
+                locked: db.locked,
                 created_at: db.user_created_at,
                 last_login_at: None,
             },

@@ -4,8 +4,19 @@ import { useI18n } from 'vue-i18n'
 import { refDebounced } from '@vueuse/core'
 import { apiFetch } from '../../api'
 import { format, parseISO } from 'date-fns'
-import { userPageSchema, type AdminUser, type SortOrder, type UserSortField } from '../../types/users'
+import {
+  userPageSchema,
+  userCreateRequestSchema,
+  userUpdateRequestSchema,
+  type AdminUser,
+  type SortOrder,
+  type UserSortField,
+} from '../../types/users'
 import type { TableColumn } from '@nuxt/ui'
+import { useCsrf } from '../../composables/useCsrf'
+import UserEditorModal from '../../components/admin/UserEditorModal.vue'
+import UserDeleteModal from '../../components/admin/UserDeleteModal.vue'
+import ModalConfirm from '../../components/ModalConfirm.vue'
 
 definePage({ meta: { layout: 'admin' } })
 
@@ -13,6 +24,8 @@ const UButton = resolveComponent('UButton')
 
 const { t } = useI18n()
 const toast = useToast()
+const overlay = useOverlay()
+const { csrf, headerName } = useCsrf()
 
 const page = ref(1)
 const pageSize = 25
@@ -70,10 +83,6 @@ async function load() {
 
 onMounted(load)
 
-// A search or sort change invalidates the current page. Go back to page 1 —
-// the pagination watcher below then loads — or load directly when already on
-// page 1. Each user action triggers exactly one load path, so there is no
-// double load and the reset page is always used, regardless of watcher order.
 watch([debouncedSearch, sortBy, sortOrder], () => {
   if (page.value !== 1) {
     page.value = 1
@@ -82,7 +91,6 @@ watch([debouncedSearch, sortBy, sortOrder], () => {
   }
 })
 
-// Pagination: load the selected page.
 watch(page, () => {
   void load()
 })
@@ -137,8 +145,123 @@ const columns = computed<TableColumn<AdminUser>[]>(() => {
     { accessorKey: 'admin', header: headerFor(t('admin.users.colRole'), 'admin') },
     { accessorKey: 'createdAt', header: headerFor(t('admin.users.colCreated'), 'createdAt') },
     { accessorKey: 'lastLoginAt', header: headerFor(t('admin.users.colLastLogin'), 'lastLoginAt') },
+    { accessorKey: 'actions', header: t('admin.users.colActions') },
   ]
 })
+
+// ── Create / edit ────────────────────────────────────────────────────────────
+
+const editor = overlay.create(UserEditorModal)
+
+async function openEditor(user?: AdminUser) {
+  const values = await editor.open(user ? { user } : {}).result
+  if (!values) return
+  try {
+    if (user) {
+      const body = userUpdateRequestSchema.parse(values)
+      await apiFetch(`/api/admin/users/${user.id}`, {
+        method: 'PUT',
+        headers: { [headerName]: csrf() },
+        body
+      })
+      toast.add({
+        description: t('admin.users.saved'),
+        icon: 'i-lucide-check'
+      })
+    } else {
+      const body = userCreateRequestSchema.parse(values)
+      await apiFetch('/api/admin/users', {
+        method: 'POST',
+        headers: { [headerName]: csrf() },
+        body
+      })
+      toast.add({
+        description: t('admin.users.created'),
+        icon: 'i-lucide-check'
+      })
+    }
+    await load()
+  } catch (e) {
+    const status = (e as { status?: number })?.status ?? (e as { statusCode?: number })?.statusCode
+    toast.add({
+      description: status === 409 ? t('admin.users.conflictError') : t('admin.users.saveError'),
+      icon: 'i-lucide-alert-circle',
+      color: 'error'
+    })
+  }
+}
+
+// ── Lock / unlock ────────────────────────────────────────────────────────────
+
+const lockConfirm = overlay.create(ModalConfirm, {
+  props: {
+    title: t('admin.users.lockConfirm.title'),
+    description: t('admin.users.lockConfirm.desc'),
+    color: 'warning',
+    confirmLabel: t('admin.users.lock')
+  }
+})
+
+async function toggleLock(user: AdminUser) {
+  if (user.locked) {
+    await applyLock(user, false)
+    return
+  }
+  const confirmed = await lockConfirm.open().result
+  if (!confirmed) return
+  await applyLock(user, true)
+}
+
+async function applyLock(user: AdminUser, locked: boolean) {
+  try {
+    await apiFetch(`/api/admin/users/${user.id}/locked`, {
+      method: 'PATCH',
+      headers: { [headerName]: csrf() },
+      body: { locked }
+    })
+    toast.add({
+      description: locked ? t('admin.users.lockedToast') : t('admin.users.unlockedToast'),
+      icon: locked ? 'i-lucide-lock' : 'i-lucide-lock-open'
+    })
+    await load()
+  } catch {
+    toast.add({
+      description: t('admin.users.lockError'),
+      icon: 'i-lucide-alert-circle',
+      color: 'error'
+    })
+  }
+}
+
+// ── Delete ───────────────────────────────────────────────────────────────────
+
+const deleteConfirm = overlay.create(UserDeleteModal)
+
+async function deleteUser(user: AdminUser) {
+  const result = await deleteConfirm.open().result
+  if (!result) return
+  const purgeChats = result.purgeChats
+  try {
+    const url = purgeChats
+      ? `/api/admin/users/${user.id}?purgeChats=true`
+      : `/api/admin/users/${user.id}`
+    await apiFetch(url, {
+      method: 'DELETE',
+      headers: { [headerName]: csrf() }
+    })
+    toast.add({
+      description: t('admin.users.deleted'),
+      icon: 'i-lucide-trash'
+    })
+    await load()
+  } catch {
+    toast.add({
+      description: t('admin.users.deleteError'),
+      icon: 'i-lucide-alert-circle',
+      color: 'error'
+    })
+  }
+}
 </script>
 
 <template>
@@ -146,15 +269,23 @@ const columns = computed<TableColumn<AdminUser>[]>(() => {
     :title="t('admin.title')"
     :forbidden="forbidden"
     panel-id="adminPanel"
+    :panel-ui="{ body: 'p-0 sm:p-0' }"
   >
-    <UContainer class="flex-1 overflow-auto p-0 sm:p-0">
-      <div class="flex flex-col gap-4 p-4">
-        <div class="flex items-center justify-between gap-2">
-          <UInput
-            v-model="search"
-            :placeholder="t('admin.users.searchPlaceholder')"
-            icon="i-lucide-search"
-            class="max-w-sm min-w-[12ch]"
+    <UContainer class="flex min-h-0 flex-1 flex-col p-0 sm:p-0">      
+      <div class="flex shrink-0 flex-wrap items-center gap-2 px-4 pt-(--ui-header-height) pb-4 sm:px-6">
+        <UInput
+          v-model="search"
+          :placeholder="t('admin.users.searchPlaceholder')"
+          icon="i-lucide-search"
+          class="min-w-[12ch] flex-1 sm:flex-none sm:max-w-sm"
+        />
+        <div class="flex items-center gap-2">
+          <UButton
+            size="xs"
+            icon="i-lucide-circle-plus"
+            :label="t('admin.users.new')"
+            variant="soft"
+            @click="openEditor()"
           />
           <UButton
             size="xs"
@@ -166,83 +297,129 @@ const columns = computed<TableColumn<AdminUser>[]>(() => {
             {{ t('admin.users.refresh') }}
           </UButton>
         </div>
+      </div>
 
-        <UTable
-          v-if="!loading"
-          :data="items"
-          :columns="columns"
-          :get-row-id="getRowId"
-          :empty="t('admin.users.empty')"
-        >
-          <template #username-cell="{ row }">
-            <div class="flex items-center gap-2.5">
-              <UAvatar
-                :src="row.original.avatarUrl || undefined"
-                :alt="row.original.name || row.original.username"
-                class="size-8 shrink-0"
-              />
-              <div class="flex min-w-0 flex-col leading-tight">
-                <span class="truncate font-medium">{{ row.original.name || row.original.username }}</span>
-                <span class="text-xs text-muted">@{{ row.original.username }}</span>
+      <div class="min-h-0 flex-1 overflow-y-auto">
+        <div class="flex flex-col gap-4 p-4 sm:p-6">
+          <UTable
+            v-if="!loading"
+            :data="items"
+            :columns="columns"
+            :get-row-id="getRowId"
+            :empty="t('admin.users.empty')"
+          >
+            <template #username-cell="{ row }">
+              <div class="flex items-center gap-2.5">
+                <UAvatar
+                  :src="row.original.avatarUrl || undefined"
+                  :alt="row.original.name || row.original.username"
+                  class="size-8 shrink-0"
+                />
+                <div class="flex min-w-0 flex-col leading-tight">
+                  <span class="flex min-w-0 items-center gap-1.5 font-medium">
+                    <span class="truncate">{{ row.original.name || row.original.username }}</span>
+                    <UIcon
+                      v-if="row.original.locked"
+                      name="i-lucide-lock"
+                      class="size-3.5 shrink-0 text-error"
+                      :title="t('admin.users.locked')"
+                    />
+                  </span>
+                  <span class="text-xs text-muted">@{{ row.original.username }}</span>
+                </div>
               </div>
-            </div>
-          </template>
-          <template #email-cell="{ row }">
-            <span
-              v-if="row.original.email"
-              class="text-muted"
-            >{{ row.original.email }}</span>
-            <span
-              v-else
-              class="text-muted"
-            >—</span>
-          </template>
-          <template #ssoId-cell="{ row }">
-            <span class="font-mono text-xs text-muted">{{ row.original.ssoId }}</span>
-          </template>
-          <template #admin-cell="{ row }">
-            <UBadge
-              :color="row.original.admin ? 'success' : 'neutral'"
-              :icon="row.original.admin ? 'i-lucide-shield-check' : 'i-lucide-user'"
-              variant="soft"
-              size="sm"
-            >
-              {{ row.original.admin ? t('admin.users.admin') : t('admin.users.user') }}
-            </UBadge>
-          </template>
-          <template #createdAt-cell="{ row }">
-            <span class="text-muted">{{ formatDate(row.original.createdAt) }}</span>
-          </template>
-          <template #lastLoginAt-cell="{ row }">
-            <span
-              v-if="row.original.lastLoginAt"
-              class="text-muted"
-            >{{ formatDate(row.original.lastLoginAt) }}</span>
-            <span
-              v-else
-              class="text-muted"
-            >—</span>
-          </template>
-        </UTable>
+            </template>
+            <template #email-cell="{ row }">
+              <span
+                v-if="row.original.email"
+                class="text-muted"
+              >{{ row.original.email }}</span>
+              <span
+                v-else
+                class="text-muted"
+              >—</span>
+            </template>
+            <template #ssoId-cell="{ row }">
+              <span class="font-mono text-xs text-muted">{{ row.original.ssoId }}</span>
+            </template>
+            <template #admin-cell="{ row }">
+              <UBadge
+                :color="row.original.admin ? 'success' : 'neutral'"
+                :icon="row.original.admin ? 'i-lucide-shield-check' : 'i-lucide-user'"
+                variant="soft"
+                size="sm"
+              >
+                {{ row.original.admin ? t('admin.users.admin') : t('admin.users.user') }}
+              </UBadge>
+            </template>
+            <template #createdAt-cell="{ row }">
+              <span class="text-muted">{{ formatDate(row.original.createdAt) }}</span>
+            </template>
+            <template #lastLoginAt-cell="{ row }">
+              <span
+                v-if="row.original.lastLoginAt"
+                class="text-muted"
+              >{{ formatDate(row.original.lastLoginAt) }}</span>
+              <span
+                v-else
+                class="text-muted"
+              >—</span>
+            </template>
+            <template #actions-cell="{ row }">
+              <div class="flex items-center gap-1">
+                <UButton
+                  icon="i-lucide-pencil"
+                  color="neutral"
+                  variant="ghost"
+                  size="xs"
+                  :aria-label="t('admin.users.edit')"
+                  :disabled="row.original.admin"
+                  :title="row.original.admin ? t('admin.users.adminProtected') : undefined"
+                  @click="openEditor(row.original)"
+                />
+                <UButton
+                  :icon="row.original.locked ? 'i-lucide-lock-open' : 'i-lucide-lock'"
+                  color="neutral"
+                  variant="ghost"
+                  size="xs"
+                  :aria-label="row.original.locked ? t('admin.users.unlock') : t('admin.users.lock')"
+                  :disabled="row.original.admin"
+                  :title="row.original.admin ? t('admin.users.adminProtected') : undefined"
+                  @click="toggleLock(row.original)"
+                />
+                <UButton
+                  icon="i-lucide-trash"
+                  color="error"
+                  variant="ghost"
+                  size="xs"
+                  :aria-label="t('buttons.delete')"
+                  :disabled="row.original.admin"
+                  :title="row.original.admin ? t('admin.users.adminProtected') : undefined"
+                  @click="deleteUser(row.original)"
+                />
+              </div>
+            </template>
+          </UTable>
 
-        <div
-          v-if="loading"
-          class="flex items-center justify-center py-10"
-        >
-          <UIcon
-            name="i-lucide-loader-circle"
-            class="size-6 animate-spin text-muted"
-          />
-        </div>
-        <div
-          v-if="total > pageSize"
-          class="flex justify-end"
-        >
-          <UPagination
-            v-model:page="page"
-            :total="total"
-            :items-per-page="pageSize"
-          />
+          <div
+            v-if="loading"
+            class="flex items-center justify-center py-10"
+          >
+            <UIcon
+              name="i-lucide-loader-circle"
+              class="size-6 animate-spin text-muted"
+            />
+          </div>
+          <div
+            v-if="total > pageSize"
+            class="flex justify-end"
+          >
+            <UPagination
+              v-model:page="page"
+              :total="total"
+              :items-per-page="pageSize"
+            />
+          </div>
         </div>
       </div>
     </UContainer>
