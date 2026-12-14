@@ -62,10 +62,12 @@ const suffix = computed(() => props.document?.title ?? '')
         >{{ getDomain(document.url) }}</span>
       </ULink>
 
-      <ChatComark
-        :value="document.content"
-        class="text-xs text-muted"
-      />
+      <div class="border border-default rounded-md p-2">
+        <ChatComark
+          :value="document.content"
+          class="text-xs text-muted"
+        />
+      </div>
     </div>
   </UChatTool>
 </template>

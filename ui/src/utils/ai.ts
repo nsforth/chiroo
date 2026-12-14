@@ -17,15 +17,21 @@ export function getMergedParts(parts: UIMessage['parts']): UIMessage['parts'] {
   return result
 }
 
+export interface RenderablePart {
+  part: UIMessage['parts'][number]
+  hidden: boolean
+}
+
 /**
  * Parts to actually render for a message. Drops structural markers
  * (`step-start`, `source-url`), reads `data-round` markers to track which
- * rounds are hidden, and — for non-admins (`showHidden: false`) — filters out
- * parts belonging to hidden rounds. Adjacent text parts are merged, matching
- * `getMergedParts`.
+ * rounds are hidden, and — when `showHidden: false` — filters out parts
+ * belonging to hidden rounds. The `hidden` flag is carried through so the
+ * caller can style hidden-round parts differently. Adjacent text parts are
+ * merged (only within the same hidden state), matching `getMergedParts`.
  */
-export function getRenderableParts(message: UIMessage, showHidden: boolean): UIMessage['parts'] {
-  const result: UIMessage['parts'] = []
+export function getRenderableParts(message: UIMessage, showHidden: boolean): RenderablePart[] {
+  const result: RenderablePart[] = []
   let hidden = false
   for (const part of message.parts) {
     if (part.type === 'source-url' || part.type === 'step-start') {
@@ -40,10 +46,10 @@ export function getRenderableParts(message: UIMessage, showHidden: boolean): UIM
       continue
     }
     const prev = result[result.length - 1]
-    if (isTextUIPart(part) && prev && isTextUIPart(prev)) {
-      result[result.length - 1] = { type: 'text', text: prev.text + part.text }
+    if (isTextUIPart(part) && prev && isTextUIPart(prev.part) && prev.hidden === hidden) {
+      result[result.length - 1] = { part: { type: 'text', text: prev.part.text + part.text }, hidden }
     } else {
-      result.push(part)
+      result.push({ part, hidden })
     }
   }
   return result
@@ -74,8 +80,13 @@ export function getMessageSources(message: UIMessage): MessageSource[] {
   return sources.sort((a, b) => (b.score ?? -Infinity) - (a.score ?? -Infinity))
 }
 
-export function getMessageText(message: UIMessage, showHidden: boolean): string {
-  return getRenderableParts(message, showHidden)
+/**
+ * Text for copying: always only the visible answer text. Hidden
+ * intermediate rounds are excluded even when they are shown in the UI.
+ */
+export function getMessageText(message: UIMessage): string {
+  return getRenderableParts(message, false)
+    .map(({ part }) => part)
     .filter(part => part.type === 'text')
     .map(part => (part as { text: string }).text)
     .join('\n\n')

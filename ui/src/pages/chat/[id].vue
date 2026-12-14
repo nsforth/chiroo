@@ -287,7 +287,6 @@ onMounted(() => {
               :editing="editingMessageId === message.id"
               :readonly="!isOwner"
               :vote="getVote(message)"
-              :show-details="chatDetails"
               @edit="startEdit"
               @regenerate="regenerateMessage"
               @vote="vote"

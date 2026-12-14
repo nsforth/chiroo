@@ -45,7 +45,7 @@ const emit = defineEmits<{
 
 <template>
   <template
-    v-for="(part, index) in getRenderableParts(message, showDetails)"
+    v-for="({ part, hidden }, index) in getRenderableParts(message, showDetails)"
     :key="`${message.id}-${part.type}-${index}`"
   >
     <UChatReasoning
@@ -92,6 +92,7 @@ const emit = defineEmits<{
         :value="part.text"
         :streaming="isPartStreaming(part)"
         highlight
+        :class="hidden ? 'text-sm text-muted' : undefined"
       />
       <template v-else-if="message.role === 'user'">
         <ChatMessageEdit

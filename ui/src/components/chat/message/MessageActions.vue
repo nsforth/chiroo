@@ -14,7 +14,6 @@ const props = defineProps<{
   streaming: boolean
   editing: boolean
   vote: boolean | null
-  showDetails: boolean
   readonly?: boolean
 }>()
 
@@ -47,7 +46,7 @@ const clipboard = useClipboard()
 const copied = ref(false)
 
 function copy() {
-  clipboard.copy(getMessageText(props.message, props.showDetails))
+  clipboard.copy(getMessageText(props.message))
 
   copied.value = true
 
