@@ -12,7 +12,7 @@ const { t } = useI18n()
 const toast = useToast()
 
 const page = ref(1)
-const pageSize = 25
+const pageSize = 15
 const items = ref<VoteAdmin[]>([])
 const total = ref(0)
 const loading = ref(true)
@@ -139,7 +139,7 @@ const columns = computed<TableColumn<VoteAdmin>[]>(() => [
           </div>
           <div
             v-if="total > pageSize"
-            class="flex justify-end"
+            class="flex justify-start"
           >
             <UPagination
               v-model:page="page"

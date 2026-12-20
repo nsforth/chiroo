@@ -28,7 +28,7 @@ const overlay = useOverlay()
 const { csrf, headerName } = useCsrf()
 
 const page = ref(1)
-const pageSize = 25
+const pageSize = 15
 const search = ref('')
 const debouncedSearch = refDebounced(search, 400)
 const sortBy = ref<UserSortField>('username')
@@ -414,7 +414,7 @@ async function deleteUser(user: AdminUser) {
           </div>
           <div
             v-if="total > pageSize"
-            class="flex justify-end"
+            class="flex justify-start"
           >
             <UPagination
               v-model:page="page"
