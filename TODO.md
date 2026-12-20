@@ -172,6 +172,16 @@ as the banner one (now fixed via `TryFrom` → `InfraError::InternalServerError`
 to a fallible `TryFrom` (or reuse the `parse_json` → `InfraError` pattern) so a corrupted row
 degrades to a 500 instead of panicking the task.
 
+### Chunking splits markdown tables and drops the header
+
+`MarkdownSplitter` does not keep tables atomic: large tables are split at row boundaries, and
+the header + separator row (`| --- |`) stay only in the first chunk, so the remaining chunks are
+not valid tables. Measured on 1528 docs (`docs.selectel.ru`): with `max_chunk_size=1024` 24.2%
+of tables are split (370/1527), with `2048` — 10.5% (160/1527). Any table larger than the chunk
+limit cannot be kept whole, so the fix is to detect markdown table blocks in
+`ChunkingService::chunk_markdown`, split them without breaking rows, and repeat the header +
+separator row in every follow-up chunk (respecting `max_chunk_size`).
+
 ## Tech Debt
 
 ### LLM round: validate non-empty system prompt

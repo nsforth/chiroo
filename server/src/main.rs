@@ -141,7 +141,10 @@ fn build_state(app_config: &'static Config, pool: Pool) -> AppState {
     let rerank_client =
         RerankClient::new(&app_config.rerank).expect("Failed to create Rerank client");
 
-    let chunking_service = ChunkingService::new(app_config.chunking.max_chunk_size);
+    let chunking_service = ChunkingService::new(
+        app_config.chunking.min_chunk_size,
+        app_config.chunking.max_chunk_size,
+    );
 
     let embedding_dimensions = app_config.embedding.dimensions();
 

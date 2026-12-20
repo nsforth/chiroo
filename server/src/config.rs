@@ -319,6 +319,7 @@ impl QdrantConfig {
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct ChunkingConfig {
+    pub min_chunk_size: usize,
     pub max_chunk_size: usize,
 }
 
@@ -658,7 +659,8 @@ mod tests {
             cfg.oidc_config().access_token_expires(),
             Duration::from_secs(300)
         );
-        assert_eq!(cfg.chunking.max_chunk_size, 512);
+        assert_eq!(cfg.chunking.min_chunk_size, 256);
+        assert_eq!(cfg.chunking.max_chunk_size, 1024);
         assert_eq!(cfg.search.limit, 15);
         assert_eq!(cfg.search.score_threshold, 0.5);
         assert_eq!(cfg.search.candidate_limit, 20);

@@ -591,7 +591,7 @@ mod tests {
     fn make_knowledge_service() -> KnowledgeService {
         KnowledgeService::new(
             make_pool(),
-            ChunkingService::new(512),
+            ChunkingService::new(128, 512),
             make_qdrant_client(),
             make_embedding_client(),
             1024,

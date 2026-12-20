@@ -539,7 +539,7 @@ mod tests {
         }
 
         fn make_chunking_service() -> ChunkingService {
-            ChunkingService::new(512)
+            ChunkingService::new(128, 512)
         }
 
         #[tokio::test]

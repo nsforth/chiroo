@@ -140,7 +140,8 @@ the field, a single `_` stays inside a field), e.g. `CHIROO_OPENAI__BASE_URL`.
 | `CHIROO_QDRANT__API_KEY` | | — | Qdrant API key (if auth is enabled) |
 | `CHIROO_QDRANT__COLLECTION_PREFIX` | | `chiroo` | Prefix for Qdrant collection names |
 | `CHIROO_QDRANT__TIMEOUT` | | `30s` | Qdrant request timeout (duration string, e.g. `30s`, `5m`) |
-| `CHIROO_CHUNKING__MAX_CHUNK_SIZE` | | `512` | Max document chunk size |
+| `CHIROO_CHUNKING__MIN_CHUNK_SIZE` | | `256` | Min document chunk size (smaller chunks are merged) |
+| `CHIROO_CHUNKING__MAX_CHUNK_SIZE` | | `1024` | Max document chunk size |
 | `CHIROO_SEARCH__LIMIT` | | `10` | Max search results returned |
 | `CHIROO_SEARCH__SCORE_THRESHOLD` | | `0.5` | Minimum relevance score |
 | `CHIROO_SEARCH__CANDIDATE_LIMIT` | | `30` | Max candidates before reranking |

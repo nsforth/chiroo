@@ -1,4 +1,4 @@
-use text_splitter::MarkdownSplitter;
+use text_splitter::{ChunkConfig, MarkdownSplitter};
 use tracing::{info, instrument};
 
 use crate::domain::models::document::Document;
@@ -8,12 +8,60 @@ use crate::utils::with_document_title;
 
 #[derive(Clone)]
 pub struct ChunkingService {
+    min_chunk_size: usize,
     max_chunk_size: usize,
 }
 
+/// Merges chunks shorter than `min_chars` into a neighboring chunk when the
+/// combined size stays within `max_chars`. Prefers the next chunk (a heading or
+/// intro belongs to the content that follows), then falls back to the previous
+/// chunk.
+fn merge_small_ranges(
+    text: &str,
+    ranges: Vec<(usize, usize)>,
+    min_chars: usize,
+    max_chars: usize,
+) -> Vec<(usize, usize)> {
+    let char_len = |range: &(usize, usize)| text[range.0..range.1].chars().count();
+    let mut result: Vec<(usize, usize)> = Vec::with_capacity(ranges.len());
+    let mut iter = ranges.into_iter().peekable();
+
+    while let Some(mut current) = iter.next() {
+        while char_len(&current) < min_chars {
+            let Some(&next) = iter.peek() else {
+                break;
+            };
+            let merged = (current.0, next.1);
+            if char_len(&merged) > max_chars {
+                break;
+            }
+            current = merged;
+            iter.next();
+        }
+
+        if char_len(&current) < min_chars {
+            if let Some(prev) = result.pop() {
+                let merged = (prev.0, current.1);
+                if char_len(&merged) <= max_chars {
+                    result.push(merged);
+                    continue;
+                }
+                result.push(prev);
+            }
+        }
+
+        result.push(current);
+    }
+
+    result
+}
+
 impl ChunkingService {
-    pub fn new(max_chunk_size: usize) -> Self {
-        Self { max_chunk_size }
+    pub fn new(min_chunk_size: usize, max_chunk_size: usize) -> Self {
+        Self {
+            min_chunk_size,
+            max_chunk_size,
+        }
     }
 
     #[instrument(skip(self, text), fields(text_len = text.len()))]
@@ -30,8 +78,19 @@ impl ChunkingService {
 
         let text = with_document_title(&document.title, text);
 
-        let splitter = MarkdownSplitter::new(self.max_chunk_size);
-        let chunks_raw: Vec<(usize, &str)> = splitter.chunk_indices(&text).collect();
+        // The splitter targets the midpoint between min and max so that short
+        // semantic units (headings, intros) can still join their neighboring
+        // content while staying under the hard cap. Leftover small chunks are
+        // merged below.
+        let max = self.max_chunk_size.max(1);
+        let min_chunk_size = self.min_chunk_size.min(max);
+        let desired = min_chunk_size + (max - min_chunk_size) / 2;
+        let splitter = MarkdownSplitter::new(ChunkConfig::new(desired..=max));
+        let chunks_raw: Vec<(usize, usize)> = splitter
+            .chunk_indices(&text)
+            .map(|(offset, content)| (offset, offset + content.len()))
+            .collect();
+        let chunks_raw = merge_small_ranges(&text, chunks_raw, min_chunk_size, max);
         let chunk_total = chunks_raw.len();
         let document_total_length = text.chars().count();
 
@@ -43,21 +102,24 @@ impl ChunkingService {
         let result: Vec<DocumentChunk> = chunks_raw
             .into_iter()
             .enumerate()
-            .map(|(chunk_index, (byte_offset, content))| DocumentChunk {
-                id: DocumentChunkId::from_doc_id_and_chunk_idx(&document.id, chunk_index),
-                document_id: document.id.clone(),
-                kb_id,
-                chunk_index,
-                chunk_total,
-                chunk_offset: char_starts.partition_point(|&byte| byte < byte_offset),
-                chunk_length: content.chars().count(),
-                document_total_length,
-                content: content.to_string(),
-                embedding: Vec::new(),
-                version: document.version.clone(),
-                title: document.title.clone(),
-                url: document.url.clone(),
-                metadata: document.metadata.clone(),
+            .map(|(chunk_index, (byte_start, byte_end))| {
+                let content = &text[byte_start..byte_end];
+                DocumentChunk {
+                    id: DocumentChunkId::from_doc_id_and_chunk_idx(&document.id, chunk_index),
+                    document_id: document.id.clone(),
+                    kb_id,
+                    chunk_index,
+                    chunk_total,
+                    chunk_offset: char_starts.partition_point(|&byte| byte < byte_start),
+                    chunk_length: content.chars().count(),
+                    document_total_length,
+                    content: content.to_string(),
+                    embedding: Vec::new(),
+                    version: document.version.clone(),
+                    title: document.title.clone(),
+                    url: document.url.clone(),
+                    metadata: document.metadata.clone(),
+                }
             })
             .collect();
 
@@ -95,7 +157,7 @@ mod tests {
 
     #[test]
     fn empty_text_returns_no_chunks() {
-        let service = ChunkingService::new(512);
+        let service = ChunkingService::new(128, 512);
         let kb_id = make_kb_id();
         let doc = make_document("doc-1", kb_id, "Empty Doc", "https://example.com/empty");
 
@@ -106,7 +168,7 @@ mod tests {
 
     #[test]
     fn text_smaller_than_max_size_returns_single_chunk() {
-        let service = ChunkingService::new(1000);
+        let service = ChunkingService::new(250, 1000);
         let kb_id = make_kb_id();
         let doc = make_document("doc-1", kb_id, "Small Doc", "https://example.com/small");
 
@@ -136,7 +198,7 @@ mod tests {
 
     #[test]
     fn multiple_chunks_with_correct_indices_and_offsets() {
-        let service = ChunkingService::new(10);
+        let service = ChunkingService::new(2, 10);
         let kb_id = make_kb_id();
         let doc = make_document("doc-1", kb_id, "Multi", "https://example.com/multi");
 
@@ -203,7 +265,7 @@ mod tests {
 
     #[test]
     fn markdown_headers_are_preserved_as_units() {
-        let service = ChunkingService::new(80);
+        let service = ChunkingService::new(20, 80);
         let kb_id = make_kb_id();
         let doc = make_document("doc-1", kb_id, "Headers", "https://example.com/headers");
 
@@ -226,7 +288,7 @@ mod tests {
 
     #[test]
     fn chunk_ids_are_unique() {
-        let service = ChunkingService::new(10);
+        let service = ChunkingService::new(2, 10);
         let kb_id = make_kb_id();
         let doc = make_document("doc-1", kb_id, "Unique", "https://example.com/unique");
 
@@ -241,7 +303,7 @@ mod tests {
 
     #[test]
     fn document_metadata_is_propagated() {
-        let service = ChunkingService::new(512);
+        let service = ChunkingService::new(128, 512);
         let kb_id = make_kb_id();
         let custom_meta = serde_json::json!({"author": "Alice", "lang": "en"});
         let doc = Document {
@@ -268,7 +330,7 @@ mod tests {
 
     #[test]
     fn unicode_text_is_handled_correctly() {
-        let service = ChunkingService::new(20);
+        let service = ChunkingService::new(5, 20);
         let kb_id = make_kb_id();
         let doc = make_document("doc-1", kb_id, "Unicode", "https://example.com/unicode");
 
@@ -297,8 +359,76 @@ mod tests {
     }
 
     #[test]
+    fn merge_small_ranges_prefers_next_then_previous() {
+        let text = "a".repeat(400);
+        let ranges = vec![(0, 60), (60, 300), (300, 400)];
+        let merged = merge_small_ranges(&text, ranges, 128, 500);
+        assert_eq!(merged, vec![(0, 400)]);
+    }
+
+    #[test]
+    fn merge_small_ranges_respects_max_size() {
+        let text = "a".repeat(1000);
+        let ranges = vec![(0, 40), (40, 600), (600, 1000)];
+        let merged = merge_small_ranges(&text, ranges, 128, 500);
+        // Cannot merge 40 with 600 (640 > 500), so the small chunk remains alone.
+        assert_eq!(merged, vec![(0, 40), (40, 600), (600, 1000)]);
+    }
+
+    #[test]
+    fn short_heading_is_not_emitted_alone_before_long_paragraph() {
+        let service = ChunkingService::new(128, 512);
+        let kb_id = make_kb_id();
+        let doc = make_document("doc-1", kb_id, "Doc", "https://example.com/doc");
+
+        let paragraph = "слово ".repeat(200);
+        let text = format!("## Раздел\n\n{paragraph}");
+        let chunks = service.chunk_markdown(kb_id, &doc, &text);
+
+        assert!(
+            chunks.len() > 1,
+            "document should split into several chunks"
+        );
+        for chunk in &chunks {
+            let len = chunk.content.chars().count();
+            assert!(
+                len >= 128,
+                "chunk should not be tiny (got {len} chars): {:?}",
+                chunk.content
+            );
+        }
+        assert!(
+            chunks[0].content.contains("## Раздел") && chunks[0].content.contains("слово"),
+            "heading must stay with the following content"
+        );
+    }
+
+    #[test]
+    fn chunks_never_exceed_max_chunk_size() {
+        let max = 512;
+        let service = ChunkingService::new(max / 4, max);
+        let kb_id = make_kb_id();
+        let doc = make_document("doc-1", kb_id, "Doc", "https://example.com/doc");
+
+        let text = (0..20)
+            .map(|i| format!("## Раздел {i}\n\n{}", "текст ".repeat(120)))
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        let chunks = service.chunk_markdown(kb_id, &doc, &text);
+
+        assert!(!chunks.is_empty());
+        for chunk in &chunks {
+            assert!(
+                chunk.chunk_length <= max,
+                "chunk length {} exceeds max {max}",
+                chunk.chunk_length
+            );
+        }
+    }
+
+    #[test]
     fn code_blocks_are_not_split_when_they_fit() {
-        let service = ChunkingService::new(120);
+        let service = ChunkingService::new(30, 120);
         let kb_id = make_kb_id();
         let doc = make_document("doc-1", kb_id, "Code", "https://example.com/code");
 
