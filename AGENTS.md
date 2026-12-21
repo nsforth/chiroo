@@ -587,7 +587,10 @@ Reports are written to `server/target/llvm-cov/` (gitignored).
   (multiplier configurable, default 10).
 - Ownership checks: `chat_service::check_ownership(chat_id, user_id)` → lightweight
   `SELECT EXISTS(...)` via `chat_repository::is_owner`. Used in `send_message`, `get_votes`,
-  `vote` handlers.
+  `vote` handlers. One exception: `GET /api/chats/{id}` bypasses ownership for admins —
+  `chat_repository::get_by_id` takes the viewer's `User` and skips the owner/public
+  filter when `user.admin` is set (view-only; all mutating endpoints keep
+  `check_ownership`).
 
 ## AI service (`services/ai_service.rs`)
 

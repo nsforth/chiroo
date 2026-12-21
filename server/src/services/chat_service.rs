@@ -1,7 +1,7 @@
 use crate::domain::models::chat::{Chat, ChatId};
 use crate::domain::models::messages::Message;
 use crate::domain::models::scenario::{Scenario, ScenarioStatus};
-use crate::domain::models::user::UserId;
+use crate::domain::models::user::{User, UserId};
 use crate::errors::AppError;
 use crate::infra::repositories::chat_repository;
 use crate::operation_result::OperationResult;
@@ -39,10 +39,14 @@ impl ChatService {
     }
 
     /// Get a single chat by ID.
+    ///
+    /// Non-admins: the chat must be owned by `user` or public.
+    /// Admins: any chat is visible (read-only; the response `isOwner` stays
+    /// `false` for a foreign chat).
     #[instrument(skip(self))]
-    pub async fn get_chat(&self, chat_id: ChatId, user_id: UserId) -> Result<Chat, AppError> {
+    pub async fn get_chat(&self, chat_id: ChatId, user: User) -> Result<Chat, AppError> {
         let result: Result<Chat, AppError> =
-            match chat_repository::get_by_id(&self.pool, chat_id, user_id).await {
+            match chat_repository::get_by_id(&self.pool, chat_id, user).await {
                 Ok(Some(chat)) => Ok(chat.into()),
                 Ok(None) => Err(AppError::NotFound("Chat not found".into())),
                 Err(_) => Err(AppError::InternalServerError),
@@ -202,6 +206,7 @@ impl ChatService {
 
 #[cfg(test)]
 mod integration {
+    use chrono::NaiveDateTime;
     use deadpool_diesel::postgres::{Manager, Pool};
     use deadpool_diesel::Runtime;
     use diesel_migrations::{embed_migrations, EmbeddedMigrations, MigrationHarness};
@@ -248,6 +253,22 @@ mod integration {
         UserId(Uuid::new_v4())
     }
 
+    fn make_domain_user(id: UserId, admin: bool) -> User {
+        User {
+            id,
+            sso_id: "sso".into(),
+            sso_provider: "oidc".into(),
+            name: None,
+            username: "test".into(),
+            email: None,
+            avatar_url: None,
+            admin,
+            locked: false,
+            created_at: NaiveDateTime::MIN,
+            last_login_at: None,
+        }
+    }
+
     #[tokio::test]
     #[ignore = "requires Postgres"]
     async fn create_chat_with_first_message_creates_pending_scenario() {
@@ -263,7 +284,10 @@ mod integration {
         assert_eq!(chat.owner, user);
         assert_eq!(chat.title.as_deref(), Some("Hello there!"));
 
-        let got = service.get_chat(chat.id, user).await.expect("get_chat");
+        let got = service
+            .get_chat(chat.id, make_domain_user(user, false))
+            .await
+            .expect("get_chat");
         assert_eq!(got.id.0, chat.id.0);
 
         let scenarios = service
@@ -293,7 +317,9 @@ mod integration {
             .expect("delete_chat");
         assert!(
             matches!(
-                service.get_chat(chat.id, user).await,
+                service
+                    .get_chat(chat.id, make_domain_user(user, false))
+                    .await,
                 Err(AppError::NotFound(_))
             ),
             "chat should be gone after delete"
@@ -376,7 +402,9 @@ mod integration {
         );
         assert!(
             matches!(
-                service.get_chat(chat.id, intruder).await,
+                service
+                    .get_chat(chat.id, make_domain_user(intruder, false))
+                    .await,
                 Err(AppError::NotFound(_))
             ),
             "non-owner should not see the chat"
@@ -419,6 +447,59 @@ mod integration {
 
         service
             .delete_chat(&alice_chat.id, &alice)
+            .await
+            .expect("delete_chat");
+    }
+
+    #[tokio::test]
+    #[ignore = "requires Postgres"]
+    async fn admin_can_view_foreign_chat() {
+        let pool = get_or_create_test_pool().await;
+        let service = make_service(&pool);
+        let owner = make_user();
+        let intruder = make_user();
+
+        let chat = service
+            .create_chat(None, "test-model".into(), owner)
+            .await
+            .expect("create_chat");
+
+        assert!(
+            matches!(
+                service
+                    .get_chat(chat.id, make_domain_user(intruder, false))
+                    .await,
+                Err(AppError::NotFound(_))
+            ),
+            "non-owner non-admin should not see a private chat"
+        );
+        let got = service
+            .get_chat(chat.id, make_domain_user(intruder, true))
+            .await
+            .expect("admin get_chat");
+        assert_eq!(got.id.0, chat.id.0, "admin should see any chat");
+
+        // Regression guard: public chats stay visible to plain users.
+        let chat2 = service
+            .create_chat(None, "test-model".into(), owner)
+            .await
+            .expect("create_chat");
+        service
+            .update_visibility(&chat2.id, &owner, true)
+            .await
+            .expect("update_visibility");
+        let got2 = service
+            .get_chat(chat2.id, make_domain_user(intruder, false))
+            .await
+            .expect("public chat visible to non-owner");
+        assert_eq!(got2.id.0, chat2.id.0);
+
+        service
+            .delete_chat(&chat.id, &owner)
+            .await
+            .expect("delete_chat");
+        service
+            .delete_chat(&chat2.id, &owner)
             .await
             .expect("delete_chat");
     }

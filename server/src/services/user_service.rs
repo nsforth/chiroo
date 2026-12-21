@@ -383,7 +383,7 @@ mod integration {
             "user should be gone"
         );
         assert!(
-            chat_repository::get_by_id(&pool, ChatId(chat.id), user.id)
+            chat_repository::get_by_id(&pool, ChatId(chat.id), user.clone())
                 .await
                 .expect("get_by_id")
                 .is_some(),
@@ -424,7 +424,7 @@ mod integration {
             "user should be gone"
         );
         assert!(
-            chat_repository::get_by_id(&pool, ChatId(chat.id), user.id)
+            chat_repository::get_by_id(&pool, ChatId(chat.id), user.clone())
                 .await
                 .expect("get_by_id")
                 .is_none(),

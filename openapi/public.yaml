@@ -354,7 +354,11 @@ paths:
       summary: Get a chat with messages
       description: >
         Returns the chat and its messages. Scenarios are rendered as one user
-        `UIMessage` + one assistant `UIMessage` per scenario.
+        `UIMessage` + one assistant `UIMessage` per scenario. The chat is
+        visible to its owner, to any authenticated user when `visibility` is
+        `public`, and to admins (any chat, read-only — the response's
+        `isOwner` is `false` for a foreign chat so the client renders it
+        read-only).
       security:
         - cookieAuth: []
         - bearerAuth: []

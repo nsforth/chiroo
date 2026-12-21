@@ -131,22 +131,16 @@ pub async fn get_chat(
     PathExtractor(id): PathExtractor<Uuid>,
 ) -> Result<Json<ChatDetailResponse>, ErrorResponse> {
     let chat_id = ChatId(id);
+    let viewer_id = auth_user.user.id;
 
-    let chat = state
-        .chat_service
-        .get_chat(chat_id, auth_user.user.id)
-        .await?;
+    let chat = state.chat_service.get_chat(chat_id, auth_user.user).await?;
 
     let scenarios = state
         .scenario_service
         .get_scenarios_for_chat(chat_id)
         .await?;
 
-    Ok(Json(ChatDetailResponse::new(
-        &chat,
-        auth_user.user.id,
-        scenarios,
-    )?))
+    Ok(Json(ChatDetailResponse::new(&chat, viewer_id, scenarios)?))
 }
 
 pub async fn delete_chat(

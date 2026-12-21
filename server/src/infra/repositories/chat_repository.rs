@@ -10,7 +10,7 @@ use tracing::instrument;
 use uuid::Uuid;
 
 use crate::domain::models::chat::{Chat, ChatId};
-use crate::domain::models::user::UserId;
+use crate::domain::models::user::{User, UserId};
 use crate::infra::db::schema::chats::{self, owner};
 use crate::infra::errors::{map_infra_error, InfraError};
 
@@ -87,17 +87,26 @@ pub async fn get_all(
 pub async fn get_by_id(
     pool: &deadpool_diesel::postgres::Pool,
     id: ChatId,
-    user_id: UserId,
+    user: User,
 ) -> Result<Option<ChatDb>, InfraError> {
     let conn = pool.get().await.map_err(map_infra_error)?;
     let res = conn
         .interact(move |conn| {
-            chats::table
-                .find(id.0)
-                .select(ChatDb::as_select())
-                .filter(owner.eq(user_id.0).or(chats::public.eq(true)))
-                .get_result::<ChatDb>(conn)
-                .optional()
+            if user.admin {
+                // Admins may view any chat (read-only); no ownership/public filter.
+                chats::table
+                    .find(id.0)
+                    .select(ChatDb::as_select())
+                    .get_result::<ChatDb>(conn)
+                    .optional()
+            } else {
+                chats::table
+                    .find(id.0)
+                    .select(ChatDb::as_select())
+                    .filter(owner.eq(user.id.0).or(chats::public.eq(true)))
+                    .get_result::<ChatDb>(conn)
+                    .optional()
+            }
         })
         .await
         .map_err(map_infra_error)?
