@@ -117,7 +117,7 @@ impl AuthService {
     async fn lookup_session(
         &self,
         cookie_token: &SecretBox<str>,
-    ) -> Result<Option<(Session, bool)>, InfraError> {
+    ) -> Result<Option<(Session, User)>, InfraError> {
         debug!(status = "cache_miss");
         self.session_repo
             .find_by_cookie_token(&self.pool, cookie_token)
@@ -141,23 +141,25 @@ impl AuthService {
     #[instrument(skip(self))]
     pub async fn verify_or_refresh(&self, cookie_token: &SecretBox<str>) -> AuthResult {
         let result = match self.lookup_session(cookie_token).await {
-            Ok(Some((session, user_locked))) => {
-                if user_locked {
+            Ok(Some((session, user))) => {
+                if user.locked {
                     AuthResult::Locked
                 } else {
                     match self.verify_access_token(&session.access_token).await {
                         TokenStatus::Valid(_) => AuthResult::Valid(AuthUser {
-                            user_id: session.user_id,
+                            user,
                             session_id: Some(session.id.0.to_string()),
                         }),
-                        TokenStatus::Expired(_) => match self.refresh_session(session).await {
-                            Ok((new_cookie_token, auth_user)) => {
-                                AuthResult::Refreshed(auth_user, new_cookie_token)
-                            },
-                            Err(e) => {
-                                warn!(error = e.to_string(), status = "refresh_failed");
-                                AuthResult::Expired
-                            },
+                        TokenStatus::Expired(_) => {
+                            match self.refresh_session(session, user).await {
+                                Ok((new_cookie_token, auth_user)) => {
+                                    AuthResult::Refreshed(auth_user, new_cookie_token)
+                                },
+                                Err(e) => {
+                                    warn!(error = e.to_string(), status = "refresh_failed");
+                                    AuthResult::Expired
+                                },
+                            }
                         },
                         TokenStatus::Invalid(reason) => {
                             warn!(error = reason, status = "invalid_token");
@@ -210,7 +212,7 @@ impl AuthService {
             return Err(AppError::Unauthorized);
         }
         let result = Ok(AuthUser {
-            user_id: user.id,
+            user,
             session_id: None,
         });
         match &result {
@@ -248,7 +250,7 @@ impl AuthService {
             None => format!("user_{sub}"),
         };
 
-        let user = user_repository::upsert(
+        let user: User = user_repository::upsert(
             &self.pool,
             &sub,
             "oidc",
@@ -257,7 +259,8 @@ impl AuthService {
             email.as_deref(),
             picture.as_deref(),
         )
-        .await?;
+        .await?
+        .into();
 
         if user.locked {
             warn!(sso_id = %sub, status = "user_locked");
@@ -271,7 +274,7 @@ impl AuthService {
             .upsert(
                 &self.pool,
                 &sid,
-                user.id,
+                user.id.0,
                 &result.access_token,
                 &result.refresh_token,
                 &cookie_token,
@@ -282,7 +285,7 @@ impl AuthService {
         self.touch_last_login(session.user_id.0).await;
 
         let auth_user = AuthUser {
-            user_id: session.user_id,
+            user,
             session_id: Some(session.id.0.to_string()),
         };
 
@@ -293,6 +296,7 @@ impl AuthService {
     async fn refresh_session(
         &self,
         session: Session,
+        user: User,
     ) -> Result<(SecretBox<str>, AuthUser), AppError> {
         let client = self.get_client().await?;
         let result = client.refresh_token(&session.refresh_token).await?;
@@ -322,7 +326,7 @@ impl AuthService {
         self.touch_last_login(session.user_id.0).await;
 
         let auth_user = AuthUser {
-            user_id: session.user_id,
+            user,
             session_id: Some(session.id.0.to_string()),
         };
 

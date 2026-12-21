@@ -109,7 +109,7 @@ pub async fn get_chats(
     State(state): State<AppState>,
     auth_user: AuthUser,
 ) -> Result<Json<ChatsResponse>, ErrorResponse> {
-    let chats = state.chat_service.get_chats(auth_user.user_id).await?;
+    let chats = state.chat_service.get_chats(auth_user.user.id).await?;
     Ok(Json(From::from(chats)))
 }
 
@@ -120,7 +120,7 @@ pub async fn create_chat(
 ) -> Result<Json<ChatResponse>, ErrorResponse> {
     let chat = state
         .chat_service
-        .create_chat(new_chat.first_message, new_chat.model, auth_user.user_id)
+        .create_chat(new_chat.first_message, new_chat.model, auth_user.user.id)
         .await?;
     Ok(Json(From::from(&chat)))
 }
@@ -134,7 +134,7 @@ pub async fn get_chat(
 
     let chat = state
         .chat_service
-        .get_chat(chat_id, auth_user.user_id)
+        .get_chat(chat_id, auth_user.user.id)
         .await?;
 
     let scenarios = state
@@ -144,7 +144,7 @@ pub async fn get_chat(
 
     Ok(Json(ChatDetailResponse::new(
         &chat,
-        auth_user.user_id,
+        auth_user.user.id,
         scenarios,
     )?))
 }
@@ -154,7 +154,7 @@ pub async fn delete_chat(
     auth_user: AuthUser,
     PathExtractor(id): PathExtractor<Uuid>,
 ) -> Result<StatusCode, ErrorResponse> {
-    let user_id = auth_user.user_id;
+    let user_id = auth_user.user.id;
     let chat_id = crate::domain::models::chat::ChatId(id);
     match state.chat_service.delete_chat(&chat_id, &user_id).await {
         Ok(()) => Ok(StatusCode::NO_CONTENT),
@@ -170,7 +170,7 @@ pub async fn update_title(
     PathExtractor(id): PathExtractor<Uuid>,
     JsonExtractor(body): JsonExtractor<UpdateTitleRequest>,
 ) -> Result<Json<ChatResponse>, ErrorResponse> {
-    let user_id = auth_user.user_id;
+    let user_id = auth_user.user.id;
     let chat_id = crate::domain::models::chat::ChatId(id);
     match state
         .chat_service
@@ -187,7 +187,7 @@ pub async fn update_visibility(
     PathExtractor(id): PathExtractor<Uuid>,
     JsonExtractor(body): JsonExtractor<UpdateVisibilityRequest>,
 ) -> Result<Json<ChatResponse>, ErrorResponse> {
-    let user_id = auth_user.user_id;
+    let user_id = auth_user.user.id;
     let chat_id = crate::domain::models::chat::ChatId(id);
     let is_public = matches!(body.visibility, ChatVisibility::Public);
     match state

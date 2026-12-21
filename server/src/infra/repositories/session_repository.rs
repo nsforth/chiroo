@@ -14,9 +14,10 @@ use uuid::Uuid;
 
 use crate::domain::models::session::SessionId;
 use crate::domain::models::session::{ProviderSessionId, Session};
-use crate::domain::models::user::UserId;
+use crate::domain::models::user::{User, UserId};
 use crate::infra::db::schema::{sessions, users};
 use crate::infra::errors::{map_infra_error, InfraError};
+use crate::infra::repositories::user_repository;
 use crate::utils::crypto::{self, KEY_LEN};
 
 #[derive(Serialize, Queryable, Selectable)]
@@ -159,7 +160,7 @@ impl SessionRepository {
         &self,
         pool: &deadpool_diesel::postgres::Pool,
         cookie_token: &SecretBox<str>,
-    ) -> Result<Option<(Session, bool)>, InfraError> {
+    ) -> Result<Option<(Session, User)>, InfraError> {
         let hash = crypto::sha256_hex(cookie_token.expose_secret().as_bytes());
         let conn = pool.get().await.map_err(map_infra_error)?;
         let res = conn
@@ -167,8 +168,8 @@ impl SessionRepository {
                 sessions::table
                     .inner_join(users::table)
                     .filter(sessions::cookie_token_hash.eq(hash))
-                    .select((SessionDb::as_select(), users::locked))
-                    .get_result::<(SessionDb, bool)>(conn)
+                    .select((SessionDb::as_select(), user_repository::UserDb::as_select()))
+                    .get_result::<(SessionDb, user_repository::UserDb)>(conn)
                     .optional()
             })
             .await
@@ -176,7 +177,7 @@ impl SessionRepository {
             .map_err(map_infra_error)?;
 
         match res {
-            Some((db, user_locked)) => Ok(Some((self.session_from_db(db)?, user_locked))),
+            Some((db, user)) => Ok(Some((self.session_from_db(db)?, user.into()))),
             None => Ok(None),
         }
     }
@@ -282,14 +283,16 @@ mod integration {
             .await
             .expect("session upsert failed");
 
-        let (found, user_locked) = repo
+        let (found, found_user) = repo
             .find_by_cookie_token(&pool, &cookie_token)
             .await
             .expect("find failed")
             .expect("session not found by cookie token");
         assert_eq!(found.id.0, session.id.0);
         assert_eq!(found.user_id.0, user.id);
-        assert!(!user_locked, "a newly created user is not locked");
+        assert_eq!(found_user.id.0, user.id);
+        assert!(!found_user.locked, "a newly created user is not locked");
+        assert!(!found_user.admin, "a newly created user is not an admin");
 
         let other_token = crypto::random_token().expect("random token");
         let missing = repo
@@ -331,12 +334,25 @@ mod integration {
             .await
             .expect("set_locked failed")
             .expect("user row missing");
-        let (_, user_locked) = repo
+        let (_, locked_user) = repo
             .find_by_cookie_token(&pool, &rotated_token)
             .await
             .expect("find failed")
             .expect("session not found after locking");
-        assert!(user_locked, "locked flag must come through the join");
+        assert!(locked_user.locked, "locked flag must come through the join");
+
+        // The admin flag comes through the same join: promote the user and
+        // the session lookup reports admin = true.
+        user_repository::set_admin(&pool, user.id, true)
+            .await
+            .expect("set_admin failed")
+            .expect("user row missing");
+        let (_, admin_user) = repo
+            .find_by_cookie_token(&pool, &rotated_token)
+            .await
+            .expect("find failed")
+            .expect("session not found after promoting");
+        assert!(admin_user.admin, "admin flag must come through the join");
 
         user_repository::delete_user(&pool, user.id)
             .await

@@ -150,7 +150,7 @@ pub async fn send_message(
     let chat_id = ChatId(chat_id);
     state
         .chat_service
-        .check_ownership(chat_id, auth_user.user_id)
+        .check_ownership(chat_id, auth_user.user.id)
         .await?;
 
     let SendMessageRequest {

@@ -112,8 +112,7 @@ pub async fn search_all(
         body.rerank.unwrap_or(true),
     )?;
 
-    let user = state.user_service.get_user(auth_user.user_id).await?;
-    let login = user.login();
+    let login = auth_user.user.login();
 
     let kb_ids = body
         .kb_ids
@@ -143,8 +142,7 @@ pub async fn search_in_kb(
         body.rerank.unwrap_or(true),
     )?;
 
-    let user = state.user_service.get_user(auth_user.user_id).await?;
-    let login = user.login();
+    let login = auth_user.user.login();
 
     let kb = state
         .knowledge_service

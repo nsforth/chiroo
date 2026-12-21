@@ -55,11 +55,23 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
-    use crate::domain::models::user::UserId;
+    use crate::domain::models::user::{User, UserId};
 
     fn principal() -> AuthUser {
         AuthUser {
-            user_id: UserId(Uuid::new_v4()),
+            user: User {
+                id: UserId(Uuid::new_v4()),
+                sso_id: "test-sso".into(),
+                sso_provider: "oidc".into(),
+                name: None,
+                username: "test".into(),
+                email: None,
+                avatar_url: None,
+                admin: false,
+                locked: false,
+                created_at: chrono::NaiveDateTime::MIN,
+                last_login_at: None,
+            },
             session_id: None,
         }
     }

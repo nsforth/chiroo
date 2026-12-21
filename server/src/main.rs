@@ -184,7 +184,6 @@ fn build_state(app_config: &'static Config, pool: Pool) -> AppState {
         scenario_service.clone(),
         search_service.clone(),
         knowledge_service.clone(),
-        user_service.clone(),
         search_params,
         app_config.branding.assistant_name.clone(),
     );

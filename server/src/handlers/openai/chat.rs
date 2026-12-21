@@ -20,7 +20,7 @@ pub async fn create_chat_completion(
 
     let chat = state
         .chat_service
-        .create_chat_shell(converted.question.clone(), auth_user.user_id)
+        .create_chat_shell(converted.question.clone(), auth_user.user.id)
         .await
         .map_err(OpenAiApiError::from)?;
 
@@ -35,6 +35,8 @@ pub async fn create_chat_completion(
         })
         .collect();
 
+    let user_id = auth_user.user.id;
+
     let scenario = match state
         .ai_service
         .complete(
@@ -43,7 +45,7 @@ pub async fn create_chat_completion(
             question,
             history,
             converted.client_system,
-            auth_user.user_id,
+            auth_user.user,
         )
         .await
     {
@@ -59,10 +61,7 @@ pub async fn create_chat_completion(
                 .map(|scenarios| !scenarios.is_empty())
                 .unwrap_or(true);
             if !has_scenario {
-                let _ = state
-                    .chat_service
-                    .delete_chat(&chat.id, &auth_user.user_id)
-                    .await;
+                let _ = state.chat_service.delete_chat(&chat.id, &user_id).await;
             }
             return Err(OpenAiApiError::from(error));
         },

@@ -507,11 +507,16 @@ Reports are written to `server/target/llvm-cov/` (gitignored).
 - Sessions stored in `sessions` table: `provider_sid`, `access_token`, `refresh_token`,
   `cookie_token_hash`, `expires_at`. Cleanup via periodic task (interval configurable,
   default 10 min).
-- `AuthUser` domain type in `domain/models/auth_user.rs`: `{ user_id: UserId, session_id: Option<String> }`.
-  `session_id` is the DB session UUID for requests attached to a server session
-  (the cookie path) and `None` for stateless requests (Bearer).
+- `AuthUser` domain type in `domain/models/auth_user.rs`: `{ user: User, session_id: Option<String> }`
+  — it carries the full user, resolved once at the auth layer; the user id is
+  read from the field `auth_user.user.id`. `session_id` is the DB session
+  UUID for requests attached to a server session (the cookie path) and `None` for
+  stateless requests (Bearer).
   Used as an Axum extractor (impl `FromRequestParts` in `middleware/auth.rs`).
   Injected into request extensions by `auth_middleware`.
+  Because the full `User` row is available, `admin_middleware` reads
+  `auth_user.user.admin` with no extra DB lookup, and handlers (e.g. `get_session`,
+  KB search) use `auth_user.user` instead of per-request `user_service.get_user` calls.
 - `AuthService` holds `OidcClient` in a `tokio::sync::OnceCell` — lazy init, OIDC server
   may be unreachable at startup.
 - `verify_token(token, jwks, issuer)` is a pure function — testable without async/HTTP.
@@ -519,10 +524,12 @@ Reports are written to `server/target/llvm-cov/` (gitignored).
   Algorithm taken from token header (`header.alg`), not JWK.
 - `AuthResult` enum: `Valid(AuthUser)`, `Refreshed(AuthUser, cookie_token)`, `Expired`, `Invalid`,
   `Locked`. `AuthService::verify_or_refresh(cookie_token)` does a single session lookup by the
-  cookie token's SHA-256 (`sessions.cookie_token_hash`), joining `users` so the owner's `locked`
-  flag comes back in the same query (no second round-trip per request) — user identity comes
-  from `session.user_id`, not a separate `users` query. A cookie token that matches no session
-  row is `Invalid` (`status = "not_found"`).
+  cookie token's SHA-256 (`sessions.cookie_token_hash`), joining `users` so the full user row
+  (locked flag, admin flag, profile) comes back in the same query (no second round-trip per
+  request) — the user is embedded directly in the `AuthUser`. A cookie token that matches no
+  session row is `Invalid` (`status = "not_found"`).
+  Staleness: on the cookie path the user row is cached by `lookup_session` (TTL 10 s), so
+  profile/admin/locked flags are at most ~10 s stale — the same behavior `locked` already had.
 - User locking (`users.locked`): a locked user is rejected with 401 at the authentication layer
   on all three paths — cookie (`verify_or_refresh` → `AuthResult::Locked`, before token
   verification/refresh, so locked sessions are never refreshed), Bearer (`verify_api_token`

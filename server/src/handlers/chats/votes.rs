@@ -37,7 +37,7 @@ pub async fn get_votes(
 ) -> Result<Json<Vec<VoteResponse>>, ErrorResponse> {
     state
         .chat_service
-        .check_ownership(chat_id, auth_user.user_id)
+        .check_ownership(chat_id, auth_user.user.id)
         .await
         .map_err(IntoResponse::into_response)?;
 
@@ -66,7 +66,7 @@ pub async fn vote(
 ) -> Result<StatusCode, ErrorResponse> {
     state
         .chat_service
-        .check_ownership(chat_id, auth_user.user_id)
+        .check_ownership(chat_id, auth_user.user.id)
         .await
         .map_err(IntoResponse::into_response)?;
 

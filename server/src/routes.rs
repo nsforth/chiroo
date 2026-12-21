@@ -64,10 +64,7 @@ pub fn app_router(state: AppState) -> Router {
         .route("/suggestions", post(create_suggestion))
         .route("/suggestions/{id}", put(update_suggestion))
         .route("/suggestions/{id}", delete(delete_suggestion))
-        .route_layer(middleware::from_fn_with_state(
-            state.clone(),
-            admin_middleware,
-        ));
+        .route_layer(middleware::from_fn(admin_middleware));
 
     let protected = Router::new()
         .route("/api/session", get(get_session))

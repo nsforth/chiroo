@@ -20,7 +20,7 @@ use crate::domain::models::source::Source;
 use crate::domain::models::stream_event::{FinishReason, MessageStreamEvent};
 use crate::domain::models::token_usage::TokenUsage;
 use crate::domain::models::tool::LLMTool;
-use crate::domain::models::user::{User, UserId};
+use crate::domain::models::user::User;
 use crate::errors::AppError;
 use crate::infra::clients::llm_client::LlmClient;
 use crate::operation_result::OperationResult;
@@ -29,7 +29,6 @@ use crate::services::prompts::{KbContext, PromptRenderer, TemplateContext};
 use crate::services::scenario_service::ScenarioService;
 use crate::services::scenarios::{create_tool_projectors, create_tools, scenario_by_name, simple};
 use crate::services::search_service::SearchService;
-use crate::services::user_service::UserService;
 
 /// How many most recent past scenarios (turns) are included in the LLM history.
 const PAST_HISTORY_LIMIT: usize = 5;
@@ -56,7 +55,6 @@ pub struct AiService {
     scenario_service: ScenarioService,
     search_service: SearchService,
     knowledge_service: KnowledgeService,
-    user_service: UserService,
     search_params: SearchParams,
     assistant_name: String,
 }
@@ -68,7 +66,6 @@ impl AiService {
         scenario_service: ScenarioService,
         search_service: SearchService,
         knowledge_service: KnowledgeService,
-        user_service: UserService,
         search_params: SearchParams,
         assistant_name: String,
     ) -> Self {
@@ -88,7 +85,6 @@ impl AiService {
             scenario_service,
             search_service,
             knowledge_service,
-            user_service,
             search_params,
             assistant_name,
         }
@@ -109,7 +105,7 @@ impl AiService {
         ),
         AppError,
     > {
-        let user = self.user_service.get_user(auth_user.user_id).await?;
+        let user = auth_user.user;
 
         let started = match request {
             StreamRequest::Submit {
@@ -259,7 +255,10 @@ impl AiService {
 
     /// Run a scenario to completion and return the finished scenario. The caller must have
     /// already created the chat (create_chat_shell); the scenario is inserted here.
-    #[instrument(skip(self, question, history, client_system), fields(chat_id = %chat_id.0))]
+    #[instrument(skip(self, question, history, client_system, user), fields(
+        chat_id = %chat_id.0,
+        user_id = %user.id.0
+    ))]
     pub async fn complete(
         &self,
         chat_id: ChatId,
@@ -267,10 +266,8 @@ impl AiService {
         question: Message,
         history: Vec<Message>,
         client_system: Option<String>,
-        user_id: UserId,
+        user: User,
     ) -> Result<Scenario, AppError> {
-        let user = self.user_service.get_user(user_id).await?;
-
         let scenario = Scenario::new(
             chat_id,
             model.to_string(),
