@@ -54,7 +54,7 @@ async function load() {
 onMounted(load)
 
 function formatDate(rfc3339: string | null | undefined): string {
-  if (!rfc3339) return '—'
+  if (!rfc3339) return '∞'
   try { return format(parseISO(rfc3339), 'yyyy-MM-dd HH:mm') } catch { return rfc3339 }
 }
 
